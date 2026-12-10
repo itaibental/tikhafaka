@@ -1,11 +1,11 @@
 import {
   auth, db, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail,
   doc, collection, query, where, orderBy, writeBatch, setDoc, serverTimestamp, list, getOne, logAction
-} from "../firebase.js?v=20261210c";
-import { TEAM_EMAIL_DOMAIN, APP_NAME, ADMIN_EMAIL } from "../config.js?v=20261210c";
-import { esc, $, toast, errMsg } from "../ui.js?v=20261210c";
-import { session, refreshSession } from "../app.js?v=20261210c";
-import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261210c";
+} from "../firebase.js?v=20261210d";
+import { TEAM_EMAIL_DOMAIN, APP_NAME, ADMIN_EMAIL } from "../config.js?v=20261210d";
+import { esc, $, toast, errMsg } from "../ui.js?v=20261210d";
+import { session, refreshSession } from "../app.js?v=20261210d";
+import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261210d";
 
 let schoolsCache = null;
 async function loadSchools() {
@@ -46,33 +46,17 @@ async function studentsPane() {
       <select id="sSchool"><option value="">בחרו בית ספר</option>
         ${schools.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}
       </select></label>
-    <label>המורה המלווה
-      <select id="sTeacher" disabled><option value="">בחרו קודם בית ספר</option></select></label>
     <div id="sStep"></div>`;
 
-  $("#sSchool").onchange = async e => {
-    const sid = e.target.value;
-    const sel = $("#sTeacher");
+  $("#sSchool").onchange = e => {
     $("#sStep").innerHTML = "";
-    if (!sid) { sel.disabled = true; return; }
-    const teachers = (await list(query(collection(db, "teacherDirectory"), where("schoolIds", "array-contains", sid))))
-      .filter(t => t.active !== false)
-      .sort((a, b) => (a.name || "").localeCompare(b.name || "", "he"));
-    sel.innerHTML = teachers.length
-      ? `<option value="">בחרו את המורה שלכם</option>` + teachers.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")
-      : `<option value="">אין עדיין מורים מאושרים בבית הספר</option>`;
-    sel.disabled = !teachers.length;
-    sel._teachers = teachers;
-  };
-  $("#sTeacher").onchange = e => {
-    const t = (e.target._teachers || []).find(x => x.id === e.target.value);
-    if (t) teamStep($("#sSchool").value, t);
+    if (e.target.value) teamStep(e.target.value);
   };
 }
 
-async function teamStep(schoolId, teacher) {
+async function teamStep(schoolId) {
   const step = $("#sStep");
-  const teams = await list(query(collection(db, "teamDirectory"), where("teacherUid", "==", teacher.id)));
+  const teams = await list(query(collection(db, "teamDirectory"), where("schoolId", "==", schoolId)));
   teams.sort((a, b) => a.displayName.localeCompare(b.displayName, "he"));
   step.innerHTML = `
     <div class="tabs small">
@@ -89,7 +73,7 @@ async function teamStep(schoolId, teacher) {
           </select></label>
         <label>סיסמה <input type="password" id="sPass" autocomplete="current-password"></label>
         <button class="btn full" id="sLogin">כניסה</button>
-        <p class="muted small">לא מוצאים את השמות שלכם? אולי המורה עוד לא הוסיף אתכם – אפשר להירשם בלשונית "צוות חדש". שכחתם את הסיסמה? המורה רואה אותה בדשבורד.</p>`;
+        <p class="muted small">לא מוצאים את השמות שלכם? אולי עוד לא נוצר לכם צוות – אפשר להירשם בלשונית "צוות חדש". שכחתם את הסיסמה? המורה רואה אותה בדשבורד.</p>`;
       $("#sLogin").onclick = async () => {
         const t = teams.find(x => x.id === $("#sTeam").value);
         if (!t) return toast("בחרו צוות", "err");
@@ -107,7 +91,7 @@ async function teamStep(schoolId, teacher) {
         <label>הקלידו שוב את הסיסמה <input type="password" id="np2" autocomplete="new-password"></label>
         <p class="notice small">הסיסמה גלויה למורה ולמנהל. אל תשתמשו בסיסמה שיש לכם באתרים אחרים.</p>
         <button class="btn full" id="sCreate">יצירת הצוות וכניסה</button>`;
-      $("#sCreate").onclick = () => createTeam(schoolId, teacher);
+      $("#sCreate").onclick = () => createTeam(schoolId);
     }
   };
   step.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {
@@ -119,7 +103,7 @@ async function teamStep(schoolId, teacher) {
 
 export { isFullName };
 
-async function createTeam(schoolId, teacher) {
+async function createTeam(schoolId) {
   const members = ["m1", "m2", "m3"].map(id => cleanName($("#" + id).value)).filter(Boolean);
   const p1 = $("#np1").value, p2 = $("#np2").value;
   if (!members.length) return toast("יש להזין לפחות שם תלמיד אחד", "err");
@@ -137,7 +121,7 @@ async function createTeam(schoolId, teacher) {
     const batch = writeBatch(db);
     const displayName = addTeamDocs(batch, db, cred.user.uid, {
       members, password: p1, authEmail, schoolId, schoolName: school?.name || "",
-      teacherUid: teacher.id, teacherName: teacher.name || "", createdBy: "self"
+      teacherUid: "", teacherName: "", createdBy: "self"
     });
     await batch.commit();
     session.registering = false;
@@ -236,7 +220,7 @@ async function requestPane() {
       </select></label>
     <label>סיסמה (לפחות 6 תווים) <input type="password" id="rPass" autocomplete="new-password"></label>
     <details class="co-box"><summary>➕ רישום מורה שותף (לא חובה)</summary>
-      <p class="muted small">המורה השותף יקבל חשבון משלו ויראה וינהל את אותם צוותים. מסרו לו את הדוא"ל והסיסמה – הוא יוכל לשנות אותה ב"החשבון שלי".</p>
+      <p class="muted small">מורה נוסף באותו בית ספר. אחרי אישור המנהל הוא יקבל חשבון משלו ויראה את כל הצוותים של בית הספר. מסרו לו את הדוא"ל והסיסמה – הוא יוכל לשנות אותה ב"החשבון שלי".</p>
       ${coTeacherFields()}
     </details>
     <button class="btn full" id="rSend">שליחת בקשה</button>

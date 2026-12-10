@@ -1,8 +1,8 @@
-import { db, collection, query, where, list, getOne } from "../firebase.js?v=20261210c";
-import { esc, $, $$ } from "../ui.js?v=20261210c";
-import { progressOf, dataOf, isUnits5 } from "../portfolio.js?v=20261210c";
-import { examSchoolsOf } from "../roles.js?v=20261210c";
-import { staffTabs } from "./teacher.js?v=20261210c";
+import { db, collection, query, where, list, getOne } from "../firebase.js?v=20261210d";
+import { esc, $, $$ } from "../ui.js?v=20261210d";
+import { progressOf, dataOf, isUnits5 } from "../portfolio.js?v=20261210d";
+import { examSchoolsOf } from "../roles.js?v=20261210d";
+import { staffTabs } from "./teacher.js?v=20261210d";
 
 export async function renderExaminer(view, session) {
   const me = session.profile;
@@ -31,14 +31,14 @@ export async function renderExaminer(view, session) {
       <label class="check"><input type="checkbox" id="exOnlyOpen"> רק פרויקטים שלא הוערכו</label></div></div>
     ${schoolIds.map((sid, i) => {
       const s = schools.find(x => x.id === sid);
-      const ps = perSchool[i].sort((a, b) => (a.teacherName || "").localeCompare(b.teacherName || "", "he") || (a.displayName || "").localeCompare(b.displayName || "", "he"));
+      const ps = perSchool[i].sort((a, b) => (a.displayName || "").localeCompare(b.displayName || "", "he"));
       return `<div class="card"><h2>${esc(s?.name || sid)}</h2>
         ${ps.length ? `<div class="table-wrap"><table class="grid ex-table">
-          <tr><th>צוות</th><th>מורה</th><th>פרויקט</th><th>יח"ל</th><th>התקדמות</th><th>הציון שלי</th><th></th></tr>
+          <tr><th>צוות</th><th>פרויקט</th><th>יח"ל</th><th>התקדמות</th><th>הציון שלי</th><th></th></tr>
           ${ps.map(p => {
             const g = gradeOf[p.teamUid];
             return `<tr data-row="${esc((p.displayName + " " + (dataOf(p, "main").projectName || "")).toLowerCase())}" data-open="${g ? 0 : 1}">
-              <td><b>${esc(p.displayName)}</b></td><td>${esc(p.teacherName || "")}</td><td>${esc(dataOf(p, "main").projectName || "")}</td>
+              <td><b>${esc(p.displayName)}</b></td><td>${esc(dataOf(p, "main").projectName || "")}</td>
               <td>${esc(p.units || "—")}</td><td>${progressOf(p).pct}%</td>
               <td>${g ? `<span class="score">${esc(g.total)}</span>` : "—"}</td>
               <td><a class="btn sm" href="#/view/${p.teamUid}">${g ? "צפייה ועדכון" : "צפייה והערכה"}</a></td></tr>`;

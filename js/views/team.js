@@ -1,11 +1,11 @@
-import { db, collection, query, orderBy, list, getOne, logAction } from "../firebase.js?v=20261210c";
-import { sectionById, MIN_HIGHLIGHTS } from "../data.js?v=20261210c";
-import { esc, $, toast, errMsg, confirmBox, nl2br, debounce } from "../ui.js?v=20261210c";
+import { db, collection, query, orderBy, list, getOne, logAction } from "../firebase.js?v=20261210d";
+import { sectionById, MIN_HIGHLIGHTS } from "../data.js?v=20261210d";
+import { esc, $, toast, errMsg, confirmBox, nl2br, debounce } from "../ui.js?v=20261210d";
 import {
   PARTS, sectionsFor, isUnits5, unitsLabel, statusOf, statusBadge, progressOf, partProgress, stageOf,
   makeSaver, renderSectionHtml, bindSection, renderEpisodeHtml, bindEpisode,
   renderResearchHtml, bindResearch, summaryHtml, commentsHtml, researchTabs, fillOf, fillIcon, fillPanelHtml
-} from "../portfolio.js?v=20261210c";
+} from "../portfolio.js?v=20261210d";
 
 let ctx = null;
 
@@ -45,7 +45,7 @@ function dashboard(view) {
     <div class="dash-head">
       <div>
         <h1>${esc(name || "תיק ההפקה שלנו")}</h1>
-        <p class="muted">${esc(p.displayName)} · ${esc(p.schoolName || "")} · ${esc(p.teacherName || "")} · ${esc(unitsLabel(p))}</p>
+        <p class="muted">${esc(p.displayName)} · ${esc(p.schoolName || "")} · ${esc(unitsLabel(p))}</p>
       </div>
       <div class="progress-ring" style="--p:${prog.pct}"><span>${prog.pct}%</span></div>
     </div>

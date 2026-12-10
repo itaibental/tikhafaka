@@ -1,14 +1,14 @@
 import {
   db, doc, setDoc, addDoc, collection, query, orderBy, list, getOne, serverTimestamp, updateDoc, logAction
-} from "../firebase.js?v=20261210c";
-import { sectionById, RUBRIC, COMPONENTS, MIN_HIGHLIGHTS } from "../data.js?v=20261210c";
-import { esc, $, $$, toast, errMsg, nl2br, modal, fmtDate } from "../ui.js?v=20261210c";
+} from "../firebase.js?v=20261210d";
+import { sectionById, RUBRIC, COMPONENTS, MIN_HIGHLIGHTS } from "../data.js?v=20261210d";
+import { esc, $, $$, toast, errMsg, nl2br, modal, fmtDate } from "../ui.js?v=20261210d";
 import {
   PARTS, sectionsFor, isUnits5, unitsLabel, statusOf, statusBadge, progressOf, stageOf, dataOf,
   renderSectionHtml, renderEpisodeHtml, renderResearchHtml, summaryHtml, commentsHtml, makeSaver, fillPanelHtml
-} from "../portfolio.js?v=20261210c";
-import { openTeamPasswordModal } from "./admin.js?v=20261210c";
-import { canExamine, examSchoolsOf } from "../roles.js?v=20261210c";
+} from "../portfolio.js?v=20261210d";
+import { openTeamPasswordModal } from "./admin.js?v=20261210d";
+import { canExamine, examSchoolsOf } from "../roles.js?v=20261210d";
 
 export async function renderProjectView(view, session, tid) {
   const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/").filter(Boolean); // view/tid/...
@@ -25,9 +25,8 @@ export async function renderProjectView(view, session, tid) {
     list(query(collection(db, "projects", tid, "comments"), orderBy("createdAt", "desc"))),
     list(collection(db, "projects", tid, "grades"))
   ]);
-  // מורה של הצוות (ראשי או שותף) לעומת מורה שצופה בפרויקט כבוחן
-  const myTeacherUid = me.leadTeacherUid || me.id;
-  const isOwnTeacher = role === "teacher" && project.teacherUid === myTeacherUid;
+  // מורה של בית הספר של הצוות, לעומת מורה שצופה בפרויקט של בית ספר אחר כבוחן
+  const isOwnTeacher = role === "teacher" && (me.schoolIds || []).includes(project.schoolId);
   if (role === "teacher" && !isOwnTeacher) role = "examiner"; // מורה-בוחן שצופה בפרויקט של מורה אחר
   const showGrade = role === "admin" || (canExamine(me) && examSchoolsOf(me).includes(project.schoolId));
   const episodes = {}; eps.forEach(e => { episodes[e.id] = e; });
@@ -54,7 +53,7 @@ export async function renderProjectView(view, session, tid) {
     <nav class="crumbs no-print"><a href="${backHref}">חזרה לדשבורד</a> › <a href="#/view/${tid}">${esc(project.displayName)}</a></nav>
     <div class="dash-head no-print">
       <div><h1>${esc(dataOf(project, "main").projectName || "תיק הפקה")}</h1>
-        <p class="muted">${esc(project.displayName)} · ${esc(project.schoolName || "")} · ${esc(project.teacherName || "")} · ${(role === "teacher" || role === "admin")
+        <p class="muted">${esc(project.displayName)} · ${esc(project.schoolName || "")} · ${(role === "teacher" || role === "admin")
           ? `<select id="unitsSel" class="inline-select" title="היקף הבחינה"><option value="">היקף טרם נקבע</option><option value="3" ${Number(project.units) === 3 ? "selected" : ""}>3 יח"ל</option><option value="5" ${Number(project.units) === 5 ? "selected" : ""}>5 יח"ל</option></select>`
           : esc(unitsLabel(project))}</p>
         ${secret ? `<p class="pw-line">🔑 סיסמת הצוות: <code>${esc(secret.password)}</code>

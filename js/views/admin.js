@@ -1,9 +1,9 @@
 import {
-  db, auth, collection, query, where, orderBy, limit, list, getOne, addDoc, updateDoc, deleteDoc, setDoc, doc,
+  db, auth, collection, query, where, orderBy, limit, list, getOne, addDoc, updateDoc, deleteDoc, doc,
   serverTimestamp, sendPasswordResetEmail, resetTeamPassword, logAction
-} from "../firebase.js?v=20261210c";
-import { esc, $, $$, toast, errMsg, confirmBox, fmtDate, modal, randomPassword } from "../ui.js?v=20261210c";
-import { progressOf, pendingApprovals, dataOf, isUnits5 } from "../portfolio.js?v=20261210c";
+} from "../firebase.js?v=20261210d";
+import { esc, $, $$, toast, errMsg, confirmBox, fmtDate, modal, randomPassword } from "../ui.js?v=20261210d";
+import { progressOf, pendingApprovals, dataOf, isUnits5 } from "../portfolio.js?v=20261210d";
 
 const TABS = [
   ["overview", "סקירה"], ["users", "משתמשים והרשאות"], ["schools", "בתי ספר"],
@@ -69,7 +69,7 @@ async function users(body, session) {
     ${staff.map(u => `<tr class="${u.status === "pending" ? "row-pending" : ""}">
       <td><b>${esc(u.displayName || u.name)}</b></td><td dir="ltr">${esc(u.email || "")}</td>
       <td>${esc(ROLE[u.role] || u.role)}${u.role === "teacher" && u.examiner ? ` <span class="status st-approved">+ בוחן</span>` : ""}
-        ${u.leadTeacherUid ? `<div class="small muted">שותף/ה של ${esc(u.leadTeacherName || "")}</div>` : u.requestedLeadUid ? `<div class="small muted">מבקש/ת להיות שותף/ה של ${esc(u.requestedLeadName || "")}</div>` : ""}</td>
+        ${u.requestedLeadName ? `<div class="small muted">נרשם/ה כמורה שותף/ה ע״י ${esc(u.requestedLeadName)}</div>` : ""}</td>
       <td><span class="status ${u.status === "approved" ? "st-approved" : u.status === "pending" ? "st-submitted" : "st-returned"}">${STATUS[u.status] || u.status}</span></td>
       <td class="small">${(u.schoolIds || []).map(sName).map(esc).join(", ") || "—"}</td>
       <td class="small">${fmtDate(u.createdAt)}</td>
@@ -85,17 +85,13 @@ async function users(body, session) {
   $$("[data-approve]", body).forEach(b => b.onclick = async () => {
     const u = byId(b.dataset.approve);
     if (!(u.schoolIds || []).length && u.role !== "admin") return editUser(u, schools, staff, session, () => users(body, session), true);
-    const data = { status: "approved" };
-    if (u.requestedLeadUid && !u.leadTeacherUid) { data.leadTeacherUid = u.requestedLeadUid; data.leadTeacherName = u.requestedLeadName || ""; }
-    await setUser(u.id, data, session, `אישור ${ROLE[u.role]}`, u.displayName);
-    await syncTeacherDirectory({ ...u, ...data });
+    await setUser(u.id, { status: "approved" }, session, `אישור ${ROLE[u.role]}`, u.displayName);
     users(body, session);
   });
   $$("[data-block]", body).forEach(b => b.onclick = async () => {
     const u = byId(b.dataset.block);
     if (!(await confirmBox(`לחסום את ${u.displayName}? הגישה שלו/ה תיחסם עד לאישור מחדש.`))) return;
     await setUser(u.id, { status: "blocked" }, session, "חסימת משתמש", u.displayName);
-    await syncTeacherDirectory({ ...u, status: "blocked" });
     users(body, session);
   });
   $$("[data-edit]", body).forEach(b => b.onclick = () => editUser(byId(b.dataset.edit), schools, staff, session, () => users(body, session)));
@@ -111,19 +107,8 @@ async function setUser(uid, data, session, action, target) {
   catch (e) { toast(errMsg(e), "err"); }
 }
 
-/** רשימת המורים שהתלמידים בוחרים בכניסה: רק מורה ראשי מאושר */
-async function syncTeacherDirectory(u) {
-  try {
-    const listed = u.role === "teacher" && u.status === "approved" && !u.leadTeacherUid && (u.schoolIds || []).length;
-    if (listed) await setDoc(doc(db, "teacherDirectory", u.id), { name: u.displayName || u.name || "", schoolIds: u.schoolIds, active: true });
-    else await deleteDoc(doc(db, "teacherDirectory", u.id)).catch(() => {});
-  } catch (e) { console.warn("teacherDirectory", e); }
-}
-
 function editUser(u, schools, staff, session, after, approving = false) {
   const roles = Object.entries(ROLE).filter(([k]) => k !== "examiner" || u.role === "examiner");
-  const leads = staff.filter(t => t.role === "teacher" && t.id !== u.id && !t.leadTeacherUid);
-  const leadSel = u.leadTeacherUid || (approving ? u.requestedLeadUid : "") || "";
   const checks = (cls, ids) => schools.map(s => `<label class="check"><input type="checkbox" class="${cls}" value="${esc(s.id)}" ${(ids || []).includes(s.id) ? "checked" : ""}> ${esc(s.name)}</label>`).join("");
   const m = modal(`הרשאות – ${u.displayName}`, `
     <label>תפקיד <select id="euRole">${roles.map(([k, l]) => `<option value="${k}" ${k === u.role ? "selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -133,10 +118,7 @@ function editUser(u, schools, staff, session, after, approving = false) {
       <label class="check"><input type="checkbox" id="euExam" ${u.examiner ? "checked" : ""}> 📝 הרשאת בוחן – למורה ייפתח גם דשבורד בוחן</label>
       <div id="euExamWrap"><div class="lbl">בתי ספר שבהם יבחן/תבחן (יראה את כל הפרויקטים בהם ויוכל לתת ציון)</div>
         <div class="checks col">${checks("exs", u.examSchoolIds)}</div></div>
-      <label>מורה שותף/ה של
-        <select id="euLead"><option value="">— מורה ראשי/ת (לא שותף/ה) —</option>
-          ${leads.map(t => `<option value="${esc(t.id)}" ${t.id === leadSel ? "selected" : ""}>${esc(t.displayName || t.name)}</option>`).join("")}</select></label>
-      <p class="muted small">מורה שותף/ה רואה ומנהל/ת את הצוותים של המורה הראשי/ת, ואינו/ה מופיע/ה ברשימת המורים במסך הכניסה של התלמידים.</p>
+      <p class="muted small">כל מורי בית הספר המסומן רואים ומנהלים את כל הצוותים שלו.</p>
     </div>
     <label class="check"><input type="checkbox" id="euApproved" ${u.status === "approved" || approving ? "checked" : ""}> חשבון פעיל (מאושר)</label>
     <button class="btn" id="euSave">שמירה</button>`);
@@ -157,12 +139,9 @@ function editUser(u, schools, staff, session, after, approving = false) {
       const examiner = m.querySelector("#euExam").checked;
       const examSchoolIds = [...m.querySelectorAll("input.exs:checked")].map(i => i.value);
       if (examiner && !examSchoolIds.length) return toast("בחרו לפחות בית ספר אחד לבחינה", "err");
-      const leadId = m.querySelector("#euLead").value;
-      const lead = leads.find(t => t.id === leadId);
-      Object.assign(data, { examiner, examSchoolIds: examiner ? examSchoolIds : [], leadTeacherUid: leadId || null, leadTeacherName: lead ? (lead.displayName || lead.name || "") : null });
+      Object.assign(data, { examiner, examSchoolIds: examiner ? examSchoolIds : [] });
     }
     await setUser(u.id, data, session, "עדכון הרשאות", u.displayName);
-    await syncTeacherDirectory({ ...u, ...data });
     m.close(); after();
   };
 }

@@ -11,18 +11,16 @@ service cloud.firestore {
     function isStaff(role) { return hasProfile() && me().role == role && me().status == 'approved'; }
     function project(tid) { return get(/databases/$(database)/documents/projects/$(tid)).data; }
 
-    // מי רשאי לצפות בפרויקט: הצוות עצמו, המורה של הכיתה, בוחן של בית הספר, מנהל
+    // מי רשאי לצפות בפרויקט: הצוות עצמו, מורי בית הספר, בוחן של בית הספר, מנהל
     function canView(p) {
       return isAdmin()
         || uidIs(p.teamUid)
-        || isTeacherOf(p.teacherUid)
+        || isSchoolTeacher(p.schoolId)
         || isExaminerOf(p.schoolId);
     }
-    // מורה של הצוות: המורה הראשי, או מורה שותף שהמנהל שייך אליו
-    function isTeacherOf(tuid) {
-      return isStaff('teacher') && (tuid == request.auth.uid || me().get('leadTeacherUid', '') == tuid);
-    }
-    function isProjectTeacher(p) { return isTeacherOf(p.teacherUid); }
+    // מורה של הצוות: כל מורה מאושר של בית הספר (כמה מורים יכולים לעבוד באותו בית ספר)
+    function isSchoolTeacher(sid) { return isStaff('teacher') && sid in me().schoolIds; }
+    function isProjectTeacher(p) { return isSchoolTeacher(p.schoolId); }
     // בוחן: בוחן ותיק (role examiner) או מורה שהמנהל הפעיל לו הרשאת בוחן
     function isExaminerOf(sid) {
       return (isStaff('examiner') && sid in me().schoolIds)
@@ -35,26 +33,18 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // ---------- מדריך מורים: שמות המורים לבחירה במסך הכניסה של התלמידים ----------
-    match /teacherDirectory/{tid} {
-      allow read: if true;
-      allow create, update: if isAdmin() || (uidIs(tid) && isStaff('teacher')
-        && request.resource.data.schoolIds == me().schoolIds);
-      allow delete: if isAdmin();
-    }
-
     // ---------- פרופילי משתמשים ----------
     match /users/{uid} {
       allow read: if uidIs(uid) || isAdmin();
       allow create: if uidIs(uid) && (
         (request.resource.data.role == 'teacher' && request.resource.data.status == 'pending'
-            && !request.resource.data.keys().hasAny(['examiner', 'examSchoolIds', 'leadTeacherUid']))
+            && !request.resource.data.keys().hasAny(['examiner', 'examSchoolIds']))
         || (request.resource.data.role == 'team' && request.resource.data.status == 'approved')
         || (request.resource.data.role == 'admin' && request.resource.data.status == 'approved'
             && request.auth.token.email == 'admin@teams.podcast-studio.app')
       );
       allow update: if isAdmin()
-        || (uidIs(uid) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'schoolIds', 'examiner', 'examSchoolIds', 'leadTeacherUid', 'requestedLeadUid']));
+        || (uidIs(uid) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'schoolIds', 'examiner', 'examSchoolIds', 'requestedLeadUid']));
       allow delete: if isAdmin();
     }
 
@@ -66,9 +56,9 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ---------- סיסמאות הצוותים: גלויות לצוות, למורה של הכיתה ולמנהל ----------
+    // ---------- סיסמאות הצוותים: גלויות לצוות, למורי בית הספר ולמנהל ----------
     match /secrets/{tid} {
-      allow read: if uidIs(tid) || isAdmin() || isTeacherOf(resource.data.teacherUid);
+      allow read: if uidIs(tid) || isAdmin() || isSchoolTeacher(resource.data.schoolId);
       allow create, update: if uidIs(tid) || isAdmin();
       allow delete: if isAdmin();
     }

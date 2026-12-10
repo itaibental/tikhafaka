@@ -1,11 +1,11 @@
 import {
   db, collection, query, where, list, updateDoc, setDoc, doc, serverTimestamp, logAction, createTeamAccount
-} from "../firebase.js?v=20261210c";
-import { TEAM_EMAIL_DOMAIN } from "../config.js?v=20261210c";
-import { esc, $, $$, toast, errMsg, fmtDate, randomPassword } from "../ui.js?v=20261210c";
-import { progressOf, pendingApprovals, dataOf } from "../portfolio.js?v=20261210c";
-import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261210c";
-import { canExamine } from "../roles.js?v=20261210c";
+} from "../firebase.js?v=20261210d";
+import { TEAM_EMAIL_DOMAIN } from "../config.js?v=20261210d";
+import { esc, $, $$, toast, errMsg, fmtDate, randomPassword } from "../ui.js?v=20261210d";
+import { progressOf, pendingApprovals, dataOf } from "../portfolio.js?v=20261210d";
+import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261210d";
+import { canExamine } from "../roles.js?v=20261210d";
 
 /** לשוניות מורה / בוחן – מוצגות רק למורה שקיבל הרשאת בוחן */
 export function staffTabs(profile, active) {
@@ -16,24 +16,19 @@ export function staffTabs(profile, active) {
 
 export async function renderTeacher(view, session) {
   const me = session.profile;
-  const isCo = !!me.leadTeacherUid;
-  const leadUid = me.leadTeacherUid || me.id;
-  const leadName = isCo ? (me.leadTeacherName || "") : (me.displayName || me.name || "");
+  const myName = me.displayName || me.name || "";
+  const schoolIds = me.schoolIds || [];
   view.innerHTML = `<p class="muted">טוען...</p>`;
-
-  // המורה הראשי מופיע ברשימת המורים שהתלמידים בוחרים בכניסה
-  if (!isCo && (me.schoolIds || []).length) {
-    setDoc(doc(db, "teacherDirectory", me.id), { name: leadName, schoolIds: me.schoolIds, active: true }, { merge: true })
-      .catch(e => console.warn("teacherDirectory", e));
-  }
 
   const loadErrors = [];
   const safe = (label, q) => list(q).catch(e => { console.error(label, e); loadErrors.push(`${label}: ${errMsg(e)}`); return []; });
-  const [projects, secrets, schools] = await Promise.all([
-    safe("צוותים", query(collection(db, "projects"), where("teacherUid", "==", leadUid))),
-    safe("סיסמאות", query(collection(db, "secrets"), where("teacherUid", "==", leadUid))),
+  // כל מורי בית הספר רואים את כל הצוותים של בית הספר
+  const [perSchool, secretsPer, schools] = await Promise.all([
+    Promise.all(schoolIds.map(sid => safe("צוותים", query(collection(db, "projects"), where("schoolId", "==", sid))))),
+    Promise.all(schoolIds.map(sid => safe("סיסמאות", query(collection(db, "secrets"), where("schoolId", "==", sid))))),
     safe("בתי ספר", collection(db, "schools"))
   ]);
+  const projects = perSchool.flat(), secrets = secretsPer.flat();
   const pw = Object.fromEntries(secrets.map(s => [s.id, s.password]));
   const mySchools = schools.filter(s => (me.schoolIds || []).includes(s.id));
   projects.sort((a, b) => (a.displayName || "").localeCompare(b.displayName || "", "he"));
@@ -42,7 +37,7 @@ export async function renderTeacher(view, session) {
   view.innerHTML = `
     ${staffTabs(me, "teacher")}
     <div class="dash-head"><div><h1>שלום ${esc(me.displayName || me.name)}</h1>
-      <p class="muted">${esc(mySchools.map(s => s.name).join(", "))} · ${projects.length} צוותים${isCo ? ` · מורה שותף/ה של ${esc(leadName)}` : ""}</p></div></div>
+      <p class="muted">${esc(mySchools.map(s => s.name).join(", "))} · ${projects.length} צוותים</p></div></div>
 
     ${loadErrors.length ? `<div class="notice warn"><b>חלק מהנתונים לא נטענו:</b><br>${loadErrors.map(esc).join("<br>")}</div>` : ""}
 
@@ -57,13 +52,13 @@ export async function renderTeacher(view, session) {
       ${allPending.map(({ p, s }) => `<li><a href="#/view/${p.teamUid}/sec/${s.id}"><b>${esc(p.displayName)}</b> – ${esc(s.title)}</a></li>`).join("")}</ul></div>` : ""}
 
     <div class="card">
-      <h2>הצוותים שלי</h2>
-      <p class="muted small">צוותים נוספים על ידיך או נרשמים בעצמם (בוחרים בית ספר ואת שמך). כאן קובעים לכל צוות אם יוגש ל-3 או ל-5 יח"ל.</p>
+      <h2>הצוותים של בית הספר</h2>
+      <p class="muted small">כל הצוותים של בית הספר – שנוספו על ידי מורי בית הספר או שנרשמו בעצמם (בוחרים את בית הספר בכניסה). כל מורי בית הספר רואים אותם. כאן קובעים לכל צוות אם יוגש ל-3 או ל-5 יח"ל.</p>
       ${projects.length ? `<div class="table-wrap"><table class="grid">
-        <tr><th>צוות</th><th>נושא / שם הפרויקט</th><th>יח"ל</th><th>סיסמה</th><th>התקדמות</th><th>ממתין</th><th>עדכון</th><th></th></tr>
+        <tr><th>צוות</th>${mySchools.length > 1 ? "<th>בית ספר</th>" : ""}<th>נושא / שם הפרויקט</th><th>יח"ל</th><th>סיסמה</th><th>התקדמות</th><th>ממתין</th><th>עדכון</th><th></th></tr>
         ${projects.map(p => {
           const prog = progressOf(p), pend = pendingApprovals(p).length, m = dataOf(p, "main");
-          return `<tr><td><b>${esc(p.displayName)}</b></td>
+          return `<tr><td><b>${esc(p.displayName)}</b>${p.teacherName ? `<div class="small muted">נוסף ע״י ${esc(p.teacherName)}</div>` : ""}</td>${mySchools.length > 1 ? `<td class="small">${esc(p.schoolName || "")}</td>` : ""}
             <td>${m.projectName ? `<b>${esc(m.projectName)}</b><br>` : ""}<span class="small muted">${esc((m.projectDescription || "").slice(0, 90))}</span></td>
             <td><select class="inline-select" data-units="${esc(p.teamUid)}">
               <option value="" ${!p.units ? "selected" : ""}>לא נקבע</option>
@@ -95,9 +90,9 @@ export async function renderTeacher(view, session) {
       <button class="btn" id="tAdd">יצירת הצוות</button>`}
     </div>
 
-    ${isCo ? "" : `<div class="card">
-      <h2>👥 מורה שותף</h2>
-      <p class="muted small">מורה שותף מקבל חשבון משלו, ואחרי אישור המנהל רואה ומנהל את כל הצוותים שלך. מסרו לו את הדוא"ל והסיסמה – הוא יוכל לשנות אותה ב"החשבון שלי".</p>
+    ${!mySchools.length ? "" : `<div class="card">
+      <h2>👥 הוספת מורה שותף לבית הספר</h2>
+      <p class="muted small">מורה נוסף באותו בית ספר מקבל חשבון משלו, ואחרי אישור המנהל רואה ומנהל את כל הצוותים של בית הספר. מסרו לו את הדוא"ל והסיסמה – הוא יוכל לשנות אותה ב"החשבון שלי".</p>
       <div id="coForm">${coTeacherFields()}</div>
       <button class="btn ghost" id="coAdd">רישום המורה השותף</button>
     </div>`}`;
@@ -128,7 +123,7 @@ export async function renderTeacher(view, session) {
       await createTeamAccount(authEmail, password, (batch, db2, uid) => {
         displayName = addTeamDocs(batch, db2, uid, {
           members, password, authEmail, schoolId, schoolName: mySchools.find(s => s.id === schoolId)?.name || "",
-          teacherUid: leadUid, teacherName: leadName, topic, projectName, createdBy: "teacher"
+          teacherUid: me.id, teacherName: myName, topic, projectName, createdBy: "teacher"
         });
       });
       logAction(me, "הוספת צוות על ידי המורה", displayName);
@@ -147,7 +142,7 @@ export async function renderTeacher(view, session) {
     if (co.email.toLowerCase() === (me.email || "").toLowerCase()) return toast("זה הדוא״ל שלך", "err");
     coBtn.disabled = true;
     try {
-      await registerCoTeacher(co, me.id, leadName, me.schoolIds || []);
+      await registerCoTeacher(co, me.id, myName, schoolIds);
       logAction(me, "רישום מורה שותף", co.name);
       toast("המורה השותף נרשם וממתין לאישור המנהל");
       $$("#coForm input").forEach(i => { i.value = ""; });
