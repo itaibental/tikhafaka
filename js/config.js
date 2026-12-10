@@ -1,6 +1,4 @@
 // ===== הגדרות Firebase =====
-// החליפו את הערכים בערכים מתוך Firebase Console:
-// Project settings → General → Your apps → Web app → SDK setup and configuration
 export const firebaseConfig = {
   apiKey: "AIzaSyD2T8UggW6tQ9nQYsLU0ZOfLU1dKY9XzbE",
   authDomain: "tikhafaka.firebaseapp.com",
