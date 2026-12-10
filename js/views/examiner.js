@@ -1,13 +1,15 @@
-import { db, collection, query, where, list, getOne } from "../firebase.js?v=20261210b";
-import { esc, $, $$ } from "../ui.js?v=20261210b";
-import { progressOf, dataOf, isUnits5 } from "../portfolio.js?v=20261210b";
+import { db, collection, query, where, list, getOne } from "../firebase.js?v=20261210c";
+import { esc, $, $$ } from "../ui.js?v=20261210c";
+import { progressOf, dataOf, isUnits5 } from "../portfolio.js?v=20261210c";
+import { examSchoolsOf } from "../roles.js?v=20261210c";
+import { staffTabs } from "./teacher.js?v=20261210c";
 
 export async function renderExaminer(view, session) {
   const me = session.profile;
-  const schoolIds = me.schoolIds || [];
+  const schoolIds = examSchoolsOf(me);
   view.innerHTML = `<p class="muted">טוען...</p>`;
   if (!schoolIds.length) {
-    view.innerHTML = `<div class="card narrow"><h2>שלום ${esc(me.displayName)}</h2><p>עדיין לא שויכו אליך בתי ספר. המנהל ישייך אותך לבתי הספר שבהם תבחן/י.</p></div>`;
+    view.innerHTML = `${staffTabs(me, "exam")}<div class="card narrow"><h2>שלום ${esc(me.displayName)}</h2><p>עדיין לא שויכו אליך בתי ספר. המנהל ישייך אותך לבתי הספר שבהם תבחן/י.</p></div>`;
     return;
   }
   const schools = await list(collection(db, "schools"));
@@ -18,6 +20,7 @@ export async function renderExaminer(view, session) {
   const graded = projects.filter(p => gradeOf[p.teamUid]).length;
 
   view.innerHTML = `
+    ${staffTabs(me, "exam")}
     <div class="dash-head"><div><h1>שלום ${esc(me.displayName)}</h1><p class="muted">דשבורד בוחן</p></div></div>
     <div class="stats">
       <div class="stat"><b>${projects.length}</b><span>פרויקטים</span></div>
@@ -28,14 +31,14 @@ export async function renderExaminer(view, session) {
       <label class="check"><input type="checkbox" id="exOnlyOpen"> רק פרויקטים שלא הוערכו</label></div></div>
     ${schoolIds.map((sid, i) => {
       const s = schools.find(x => x.id === sid);
-      const ps = perSchool[i].sort((a, b) => (a.className || "").localeCompare(b.className || "", "he"));
+      const ps = perSchool[i].sort((a, b) => (a.teacherName || "").localeCompare(b.teacherName || "", "he") || (a.displayName || "").localeCompare(b.displayName || "", "he"));
       return `<div class="card"><h2>${esc(s?.name || sid)}</h2>
         ${ps.length ? `<div class="table-wrap"><table class="grid ex-table">
-          <tr><th>צוות</th><th>כיתה</th><th>פרויקט</th><th>יח"ל</th><th>התקדמות</th><th>הציון שלי</th><th></th></tr>
+          <tr><th>צוות</th><th>מורה</th><th>פרויקט</th><th>יח"ל</th><th>התקדמות</th><th>הציון שלי</th><th></th></tr>
           ${ps.map(p => {
             const g = gradeOf[p.teamUid];
             return `<tr data-row="${esc((p.displayName + " " + (dataOf(p, "main").projectName || "")).toLowerCase())}" data-open="${g ? 0 : 1}">
-              <td><b>${esc(p.displayName)}</b></td><td>${esc(p.className || "")}</td><td>${esc(dataOf(p, "main").projectName || "")}</td>
+              <td><b>${esc(p.displayName)}</b></td><td>${esc(p.teacherName || "")}</td><td>${esc(dataOf(p, "main").projectName || "")}</td>
               <td>${esc(p.units || "—")}</td><td>${progressOf(p).pct}%</td>
               <td>${g ? `<span class="score">${esc(g.total)}</span>` : "—"}</td>
               <td><a class="btn sm" href="#/view/${p.teamUid}">${g ? "צפייה ועדכון" : "צפייה והערכה"}</a></td></tr>`;

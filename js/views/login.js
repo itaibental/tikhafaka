@@ -1,10 +1,11 @@
 import {
   auth, db, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail,
   doc, collection, query, where, orderBy, writeBatch, setDoc, serverTimestamp, list, getOne, logAction
-} from "../firebase.js?v=20261210b";
-import { TEAM_EMAIL_DOMAIN, APP_NAME, ADMIN_EMAIL } from "../config.js?v=20261210b";
-import { esc, $, toast, errMsg } from "../ui.js?v=20261210b";
-import { session, refreshSession } from "../app.js?v=20261210b";
+} from "../firebase.js?v=20261210c";
+import { TEAM_EMAIL_DOMAIN, APP_NAME, ADMIN_EMAIL } from "../config.js?v=20261210c";
+import { esc, $, toast, errMsg } from "../ui.js?v=20261210c";
+import { session, refreshSession } from "../app.js?v=20261210c";
+import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261210c";
 
 let schoolsCache = null;
 async function loadSchools() {
@@ -45,28 +46,33 @@ async function studentsPane() {
       <select id="sSchool"><option value="">בחרו בית ספר</option>
         ${schools.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}
       </select></label>
-    <label>הכיתה / הקבוצה של המורה
-      <select id="sClass" disabled><option value="">בחרו קודם בית ספר</option></select></label>
+    <label>המורה המלווה
+      <select id="sTeacher" disabled><option value="">בחרו קודם בית ספר</option></select></label>
     <div id="sStep"></div>`;
 
   $("#sSchool").onchange = async e => {
     const sid = e.target.value;
-    const sel = $("#sClass");
+    const sel = $("#sTeacher");
     $("#sStep").innerHTML = "";
     if (!sid) { sel.disabled = true; return; }
-    const classes = await list(query(collection(db, "classes"), where("schoolId", "==", sid)));
-    classes.sort((a, b) => a.name.localeCompare(b.name, "he"));
-    sel.innerHTML = `<option value="">בחרו כיתה</option>` +
-      classes.map(c => `<option value="${esc(c.id)}">${esc(c.name)} – ${esc(c.teacherName || "")}</option>`).join("");
-    sel.disabled = false;
-    if (!classes.length) sel.innerHTML = `<option value="">אין עדיין כיתות בבית הספר – פנו למורה</option>`;
+    const teachers = (await list(query(collection(db, "teacherDirectory"), where("schoolIds", "array-contains", sid))))
+      .filter(t => t.active !== false)
+      .sort((a, b) => (a.name || "").localeCompare(b.name || "", "he"));
+    sel.innerHTML = teachers.length
+      ? `<option value="">בחרו את המורה שלכם</option>` + teachers.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")
+      : `<option value="">אין עדיין מורים מאושרים בבית הספר</option>`;
+    sel.disabled = !teachers.length;
+    sel._teachers = teachers;
   };
-  $("#sClass").onchange = e => { if (e.target.value) teamStep($("#sSchool").value, e.target.value); };
+  $("#sTeacher").onchange = e => {
+    const t = (e.target._teachers || []).find(x => x.id === e.target.value);
+    if (t) teamStep($("#sSchool").value, t);
+  };
 }
 
-async function teamStep(schoolId, classId) {
+async function teamStep(schoolId, teacher) {
   const step = $("#sStep");
-  const teams = await list(query(collection(db, "teamDirectory"), where("classId", "==", classId)));
+  const teams = await list(query(collection(db, "teamDirectory"), where("teacherUid", "==", teacher.id)));
   teams.sort((a, b) => a.displayName.localeCompare(b.displayName, "he"));
   step.innerHTML = `
     <div class="tabs small">
@@ -83,7 +89,7 @@ async function teamStep(schoolId, classId) {
           </select></label>
         <label>סיסמה <input type="password" id="sPass" autocomplete="current-password"></label>
         <button class="btn full" id="sLogin">כניסה</button>
-        <p class="muted small">שכחתם את הסיסמה? המורה רואה אותה בדשבורד.</p>`;
+        <p class="muted small">לא מוצאים את השמות שלכם? אולי המורה עוד לא הוסיף אתכם – אפשר להירשם בלשונית "צוות חדש". שכחתם את הסיסמה? המורה רואה אותה בדשבורד.</p>`;
       $("#sLogin").onclick = async () => {
         const t = teams.find(x => x.id === $("#sTeam").value);
         if (!t) return toast("בחרו צוות", "err");
@@ -101,7 +107,7 @@ async function teamStep(schoolId, classId) {
         <label>הקלידו שוב את הסיסמה <input type="password" id="np2" autocomplete="new-password"></label>
         <p class="notice small">הסיסמה גלויה למורה ולמנהל. אל תשתמשו בסיסמה שיש לכם באתרים אחרים.</p>
         <button class="btn full" id="sCreate">יצירת הצוות וכניסה</button>`;
-      $("#sCreate").onclick = () => createTeam(schoolId, classId);
+      $("#sCreate").onclick = () => createTeam(schoolId, teacher);
     }
   };
   step.querySelectorAll("[data-m]").forEach(b => b.onclick = () => {
@@ -111,10 +117,10 @@ async function teamStep(schoolId, classId) {
   modes[teams.length ? "login" : "new"]();
 }
 
-export const isFullName = s => s.trim().split(/\s+/).filter(w => w.length > 1).length >= 2;
+export { isFullName };
 
-async function createTeam(schoolId, classId) {
-  const members = ["m1", "m2", "m3"].map(id => $("#" + id).value.trim().replace(/\s+/g, " ")).filter(Boolean);
+async function createTeam(schoolId, teacher) {
+  const members = ["m1", "m2", "m3"].map(id => cleanName($("#" + id).value)).filter(Boolean);
   const p1 = $("#np1").value, p2 = $("#np2").value;
   if (!members.length) return toast("יש להזין לפחות שם תלמיד אחד", "err");
   if (members.some(m => !isFullName(m))) return toast("יש לכתוב שם מלא – שם פרטי ושם משפחה – לכל תלמיד/ה", "err");
@@ -122,27 +128,16 @@ async function createTeam(schoolId, classId) {
   if (p1 !== p2) return toast("הסיסמאות אינן זהות", "err");
 
   const btn = $("#sCreate"); btn.disabled = true; btn.textContent = "יוצר צוות...";
-  const cls = await getOne("classes", classId);
   const school = (await loadSchools()).find(s => s.id === schoolId);
-  const displayName = members.join(", ");
-  const authEmail = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}@${TEAM_EMAIL_DOMAIN}`;
+  const authEmail = newTeamEmail();
 
   session.registering = true;
   try {
     const cred = await createUserWithEmailAndPassword(auth, authEmail, p1);
-    const uid = cred.user.uid;
-    const base = { schoolId, classId, teacherUid: cls.teacherUid };
     const batch = writeBatch(db);
-    batch.set(doc(db, "users", uid), {
-      role: "team", status: "approved", displayName, members, authEmail, ...base,
-      schoolName: school?.name || "", className: cls.name, createdAt: serverTimestamp()
-    });
-    batch.set(doc(db, "teamDirectory", uid), { displayName, members, authEmail, schoolId, classId });
-    batch.set(doc(db, "secrets", uid), { password: p1, ...base });
-    batch.set(doc(db, "projects", uid), {
-      teamUid: uid, displayName, members, ...base,
-      schoolName: school?.name || "", className: cls.name, teacherName: cls.teacherName || "",
-      stages: {}, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+    const displayName = addTeamDocs(batch, db, cred.user.uid, {
+      members, password: p1, authEmail, schoolId, schoolName: school?.name || "",
+      teacherUid: teacher.id, teacherName: teacher.name || "", createdBy: "self"
     });
     await batch.commit();
     session.registering = false;
@@ -156,6 +151,10 @@ async function createTeam(schoolId, classId) {
     btn.disabled = false; btn.textContent = "יצירת הצוות וכניסה";
     if (auth.currentUser) refreshSession();
   }
+}
+
+export function newTeamEmail() {
+  return `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}@${TEAM_EMAIL_DOMAIN}`;
 }
 
 // ---------------- צוות חינוכי ----------------
@@ -227,36 +226,47 @@ async function requestPane() {
   const body = $("#loginBody");
   const schools = await loadSchools();
   body.innerHTML = `
-    <h3>בקשה לפתיחת סביבת עבודה</h3>
-    <p class="muted small">המנהל יאשר את הבקשה ויפתח לך גישה.</p>
+    <h3>בקשה לפתיחת סביבת עבודה למורה</h3>
+    <p class="muted small">המנהל יאשר את הבקשה ויפתח לך גישה. הרשאת בוחן ניתנת על ידי המנהל בנפרד.</p>
     <label>שם מלא <input id="rName" maxlength="60"></label>
     <label>דוא"ל <input type="email" id="rMail"></label>
-    <label>תפקיד
-      <select id="rRole"><option value="teacher">מורה</option><option value="examiner">בוחן</option></select></label>
-    <label id="rSchoolWrap">בית ספר
+    <label>בית ספר
       <select id="rSchool"><option value="">בחרו בית ספר</option>
         ${schools.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}
       </select></label>
     <label>סיסמה (לפחות 6 תווים) <input type="password" id="rPass" autocomplete="new-password"></label>
+    <details class="co-box"><summary>➕ רישום מורה שותף (לא חובה)</summary>
+      <p class="muted small">המורה השותף יקבל חשבון משלו ויראה וינהל את אותם צוותים. מסרו לו את הדוא"ל והסיסמה – הוא יוכל לשנות אותה ב"החשבון שלי".</p>
+      ${coTeacherFields()}
+    </details>
     <button class="btn full" id="rSend">שליחת בקשה</button>
     <a href="#" id="rBack" class="small">חזרה לכניסה</a>`;
-  $("#rRole").onchange = e => { $("#rSchoolWrap").style.display = e.target.value === "teacher" ? "" : "none"; };
   $("#rBack").onclick = e => { e.preventDefault(); staffPane(); };
   $("#rSend").onclick = async () => {
-    const name = $("#rName").value.trim(), email = $("#rMail").value.trim(), role = $("#rRole").value;
+    const name = $("#rName").value.trim(), email = $("#rMail").value.trim();
     const schoolId = $("#rSchool").value, pass = $("#rPass").value;
     if (!name || !email) return toast("מלאו שם ודוא״ל", "err");
-    if (role === "teacher" && !schoolId) return toast("בחרו בית ספר", "err");
+    if (!schoolId) return toast("בחרו בית ספר", "err");
+    const co = readCoTeacher();
+    if (co.error) return toast(co.error, "err");
+    if (co.email && co.email.toLowerCase() === email.toLowerCase()) return toast("הדוא״ל של המורה השותף זהה לשלך", "err");
     session.registering = true;
     try {
       const cred = await createUserWithEmailAndPassword(auth, email, pass);
       await setDoc(doc(db, "users", cred.user.uid), {
-        role, status: "pending", name, displayName: name, email,
-        schoolIds: role === "teacher" ? [schoolId] : [], createdAt: serverTimestamp()
+        role: "teacher", status: "pending", name, displayName: name, email,
+        schoolIds: [schoolId], createdAt: serverTimestamp()
       });
+      let coMsg = "";
+      if (co.email) {
+        try { await registerCoTeacher(co, cred.user.uid, name, [schoolId]); coMsg = "co"; }
+        catch (e) { coMsg = errMsg(e); }
+      }
       session.registering = false;
       await refreshSession();
-      logAction(session.profile, "בקשת פתיחת חשבון", role);
+      logAction(session.profile, "בקשת פתיחת חשבון מורה", co.email ? `עם מורה שותף: ${co.name}` : "");
+      if (coMsg === "co") toast("הבקשה נשלחה – גם המורה השותף ממתין לאישור המנהל");
+      else if (coMsg) toast("החשבון שלך נוצר, אך רישום המורה השותף נכשל: " + coMsg, "err");
     } catch (e) {
       session.registering = false;
       toast(errMsg(e), "err");
@@ -264,3 +274,4 @@ async function requestPane() {
     }
   };
 }
+

@@ -1,13 +1,14 @@
-import { auth, db, onAuthStateChanged, signOut, doc, getDoc, configMissing } from "./firebase.js?v=20261210b";
-import { APP_NAME } from "./config.js?v=20261210b";
-import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "./ui.js?v=20261210b";
-import { renderLogin } from "./views/login.js?v=20261210b";
-import { renderTeam } from "./views/team.js?v=20261210b";
-import { renderTeacher } from "./views/teacher.js?v=20261210b";
-import { renderExaminer } from "./views/examiner.js?v=20261210b";
-import { renderAdmin } from "./views/admin.js?v=20261210b";
-import { renderProjectView } from "./views/project-view.js?v=20261210b";
-import { openAccountModal } from "./views/account.js?v=20261210b";
+import { auth, db, onAuthStateChanged, signOut, doc, getDoc, configMissing } from "./firebase.js?v=20261210c";
+import { APP_NAME } from "./config.js?v=20261210c";
+import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "./ui.js?v=20261210c";
+import { renderLogin } from "./views/login.js?v=20261210c";
+import { renderTeam } from "./views/team.js?v=20261210c";
+import { renderTeacher } from "./views/teacher.js?v=20261210c";
+import { renderExaminer } from "./views/examiner.js?v=20261210c";
+import { renderAdmin } from "./views/admin.js?v=20261210c";
+import { renderProjectView } from "./views/project-view.js?v=20261210c";
+import { openAccountModal } from "./views/account.js?v=20261210c";
+import { canExamine } from "./roles.js?v=20261210c";
 
 export const session = { user: null, profile: null };
 window.__session = session;
@@ -21,7 +22,7 @@ function shell() {
       <a href="#/" class="brand"><span class="logo">🎙️</span>${esc(APP_NAME)}</a>
       ${p ? `<div class="who">
         <button type="button" id="saveBtn" class="save-btn ok">✓ הכל נשמר בשרת</button>
-        <span class="badge role-${esc(p.role)}">${esc(ROLE_LABEL[p.role] || "")}</span>
+        <span class="badge role-${esc(p.role)}">${esc(ROLE_LABEL[p.role] || "")}${p.role === "teacher" && canExamine(p) ? " · בוחן" : ""}</span>
         <span class="who-name">${esc(p.displayName || p.name || "")}</span>
         <button class="btn ghost sm" id="accountBtn">החשבון שלי</button>
         <button class="btn ghost sm" id="logoutBtn">יציאה</button>
@@ -56,7 +57,9 @@ export async function route() {
     if (parts[0] === "view" && parts[1] && p.role !== "team") return await renderProjectView(view, session, parts[1]);
     switch (p.role) {
       case "team": return await renderTeam(view, session, parts);
-      case "teacher": return await renderTeacher(view, session, parts);
+      case "teacher":
+        if (parts[0] === "exam" && canExamine(p)) return await renderExaminer(view, session, parts);
+        return await renderTeacher(view, session, parts);
       case "examiner": return await renderExaminer(view, session, parts);
       case "admin": return await renderAdmin(view, session, parts);
       default: view.innerHTML = `<div class="card">תפקיד לא מוכר.</div>`;

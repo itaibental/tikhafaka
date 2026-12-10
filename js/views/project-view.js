@@ -1,18 +1,20 @@
 import {
   db, doc, setDoc, addDoc, collection, query, orderBy, list, getOne, serverTimestamp, updateDoc, logAction
-} from "../firebase.js?v=20261210b";
-import { sectionById, RUBRIC, COMPONENTS, MIN_HIGHLIGHTS } from "../data.js?v=20261210b";
-import { esc, $, $$, toast, errMsg, nl2br, modal, fmtDate } from "../ui.js?v=20261210b";
+} from "../firebase.js?v=20261210c";
+import { sectionById, RUBRIC, COMPONENTS, MIN_HIGHLIGHTS } from "../data.js?v=20261210c";
+import { esc, $, $$, toast, errMsg, nl2br, modal, fmtDate } from "../ui.js?v=20261210c";
 import {
   PARTS, sectionsFor, isUnits5, unitsLabel, statusOf, statusBadge, progressOf, stageOf, dataOf,
   renderSectionHtml, renderEpisodeHtml, renderResearchHtml, summaryHtml, commentsHtml, makeSaver, fillPanelHtml
-} from "../portfolio.js?v=20261210b";
-import { openTeamPasswordModal } from "./admin.js?v=20261210b";
+} from "../portfolio.js?v=20261210c";
+import { openTeamPasswordModal } from "./admin.js?v=20261210c";
+import { canExamine, examSchoolsOf } from "../roles.js?v=20261210c";
 
 export async function renderProjectView(view, session, tid) {
   const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/").filter(Boolean); // view/tid/...
   const [, , mode, a, b] = parts;
-  const role = session.profile.role;
+  const me = session.profile;
+  let role = me.role;
   view.innerHTML = `<p class="muted">טוען את תיק ההפקה...</p>`;
 
   const project = await getOne("projects", tid);
@@ -23,31 +25,36 @@ export async function renderProjectView(view, session, tid) {
     list(query(collection(db, "projects", tid, "comments"), orderBy("createdAt", "desc"))),
     list(collection(db, "projects", tid, "grades"))
   ]);
+  // מורה של הצוות (ראשי או שותף) לעומת מורה שצופה בפרויקט כבוחן
+  const myTeacherUid = me.leadTeacherUid || me.id;
+  const isOwnTeacher = role === "teacher" && project.teacherUid === myTeacherUid;
+  if (role === "teacher" && !isOwnTeacher) role = "examiner"; // מורה-בוחן שצופה בפרויקט של מורה אחר
+  const showGrade = role === "admin" || (canExamine(me) && examSchoolsOf(me).includes(project.schoolId));
   const episodes = {}; eps.forEach(e => { episodes[e.id] = e; });
   let secret = null;
   if (role === "teacher" || role === "admin") secret = await getOne("secrets", tid).catch(() => null);
 
   const ctx = {
-    project, episodes, cards, comments, grades, readOnly: true, profile: session.profile,
+    project, episodes, cards, comments, grades, readOnly: true, profile: session.profile, viewRole: role,
     base: `#/view/${tid}/sec/research`, summaryBase: `#/view/${tid}/summary`
   };
   const u5 = isUnits5(project);
   const secs = sectionsFor(u5);
   const prog = progressOf(project);
-  const backHref = role === "teacher" ? "#/" : role === "examiner" ? "#/" : "#/admin/projects";
+  const backHref = role === "admin" ? "#/admin/projects" : (me.role === "teacher" && role === "examiner") ? "#/exam" : "#/";
 
   const nav = fillPanelHtml(ctx, mode === "sec" ? a : "", id => `#/view/${tid}/sec/${id}`);
 
   let main;
   if (mode === "sec" && a) main = sectionView(ctx, a, b);
   else if (mode === "summary" && a) main = `<div class="row no-print"><button class="btn" onclick="window.print()">🖨 הדפסה</button></div>${summaryHtml(ctx, +a)}`;
-  else main = overview(ctx, role);
+  else main = overview(ctx, role, showGrade);
 
   view.innerHTML = `
     <nav class="crumbs no-print"><a href="${backHref}">חזרה לדשבורד</a> › <a href="#/view/${tid}">${esc(project.displayName)}</a></nav>
     <div class="dash-head no-print">
       <div><h1>${esc(dataOf(project, "main").projectName || "תיק הפקה")}</h1>
-        <p class="muted">${esc(project.displayName)} · ${esc(project.schoolName || "")} · ${esc(project.className || "")} · ${(role === "teacher" || role === "admin")
+        <p class="muted">${esc(project.displayName)} · ${esc(project.schoolName || "")} · ${esc(project.teacherName || "")} · ${(role === "teacher" || role === "admin")
           ? `<select id="unitsSel" class="inline-select" title="היקף הבחינה"><option value="">היקף טרם נקבע</option><option value="3" ${Number(project.units) === 3 ? "selected" : ""}>3 יח"ל</option><option value="5" ${Number(project.units) === 5 ? "selected" : ""}>5 יח"ל</option></select>`
           : esc(unitsLabel(project))}</p>
         ${secret ? `<p class="pw-line">🔑 סיסמת הצוות: <code>${esc(secret.password)}</code>
@@ -56,7 +63,7 @@ export async function renderProjectView(view, session, tid) {
       <div class="progress-ring" style="--p:${prog.pct}"><span>${prog.pct}%</span></div>
     </div>
     <div class="viewer">
-      <aside class="viewer-nav fill-panel no-print"><a class="fp-item ${!mode ? "active" : ""}" href="#/view/${tid}">🏠 סקירה כללית${role === "examiner" ? " וציון" : ""}</a>${nav}</aside>
+      <aside class="viewer-nav fill-panel no-print"><a class="fp-item ${!mode ? "active" : ""}" href="#/view/${tid}">🏠 סקירה כללית${showGrade ? " וציון" : ""}</a>${nav}</aside>
       <div class="viewer-main">${main}</div>
     </div>`;
 
@@ -84,7 +91,7 @@ function sectionView(ctx, sid, sub) {
   if (sec.episode) body = renderEpisodeHtml(sec, ctx);
   else if (sec.custom === "research") body = renderResearchHtml(ctx, sub !== undefined ? +sub : 0);
   else body = renderSectionHtml(sec, ctx);
-  const role = ctx.profile.role;
+  const role = ctx.viewRole || ctx.profile.role;
   const canApprove = sec.approval && (role === "teacher" || role === "admin");
 
   return `
@@ -104,7 +111,7 @@ function sectionView(ctx, sid, sub) {
     </div>`;
 }
 
-function overview(ctx, role) {
+function overview(ctx, role, showGrade) {
   const p = ctx.project, u5 = isUnits5(p);
   const secs = sectionsFor(u5).filter(s => !s.noStatus);
   const pending = secs.filter(s => statusOf(p, s.id) === "submitted");
@@ -134,7 +141,7 @@ function overview(ctx, role) {
         ${g.feedback ? `<p>${nl2br(g.feedback)}</p>` : ""}</div>`).join("") : `<p class="muted">טרם ניתן ציון.</p>`}
     </div>
 
-    ${role === "examiner" || role === "admin" ? gradeForm(myGrade) : ""}
+    ${showGrade ? gradeForm(myGrade) : ""}
 
     <div class="card"><h3>כל ההערות</h3>${commentsHtml(ctx.comments) || `<p class="muted">אין הערות.</p>`}
       <textarea id="cmText" rows="3" placeholder="הערה כללית לצוות"></textarea>

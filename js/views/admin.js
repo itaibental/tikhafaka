@@ -1,9 +1,9 @@
 import {
-  db, auth, collection, query, where, orderBy, limit, list, getOne, addDoc, updateDoc, deleteDoc, doc,
+  db, auth, collection, query, where, orderBy, limit, list, getOne, addDoc, updateDoc, deleteDoc, setDoc, doc,
   serverTimestamp, sendPasswordResetEmail, resetTeamPassword, logAction
-} from "../firebase.js?v=20261210b";
-import { esc, $, $$, toast, errMsg, confirmBox, fmtDate, modal, randomPassword } from "../ui.js?v=20261210b";
-import { progressOf, pendingApprovals, dataOf, isUnits5 } from "../portfolio.js?v=20261210b";
+} from "../firebase.js?v=20261210c";
+import { esc, $, $$, toast, errMsg, confirmBox, fmtDate, modal, randomPassword } from "../ui.js?v=20261210c";
+import { progressOf, pendingApprovals, dataOf, isUnits5 } from "../portfolio.js?v=20261210c";
 
 const TABS = [
   ["overview", "סקירה"], ["users", "משתמשים והרשאות"], ["schools", "בתי ספר"],
@@ -35,7 +35,7 @@ async function overview(body) {
     <div class="stats">
       <div class="stat"><b>${schools.length}</b><span>בתי ספר</span></div>
       <div class="stat"><b>${staff.filter(u => u.role === "teacher" && u.status === "approved").length}</b><span>מורים פעילים</span></div>
-      <div class="stat"><b>${staff.filter(u => u.role === "examiner" && u.status === "approved").length}</b><span>בוחנים</span></div>
+      <div class="stat"><b>${staff.filter(u => (u.role === "examiner" || (u.role === "teacher" && u.examiner)) && u.status === "approved").length}</b><span>בוחנים</span></div>
       <div class="stat"><b>${projects.length}</b><span>צוותים</span></div>
       <div class="stat"><b>${projects.reduce((a, p) => a + (p.members || []).length, 0)}</b><span>תלמידים</span></div>
       <div class="stat ${pendingUsers.length ? "alert" : ""}"><b>${pendingUsers.length}</b><span>בקשות ממתינות</span></div>
@@ -63,12 +63,13 @@ async function users(body, session) {
   staff.sort((a, b) => (a.status === "pending" ? -1 : 0) - (b.status === "pending" ? -1 : 0) || (a.displayName || "").localeCompare(b.displayName || "", "he"));
 
   body.innerHTML = `<div class="card">
-    <p class="muted small">מורים ובוחנים שולחים בקשה ממסך הכניסה. כאן מאשרים, מגדירים תפקיד, משייכים לבתי ספר ומאפסים סיסמה (נשלח קישור איפוס לדוא"ל).</p>
+    <p class="muted small">מורים שולחים בקשה ממסך הכניסה (ויכולים לרשום מורה שותף). כאן מאשרים, משייכים לבתי ספר, מעניקים הרשאת בוחן ומאפסים סיסמה (נשלח קישור איפוס לדוא"ל).</p>
     <div class="table-wrap"><table class="grid">
     <tr><th>שם</th><th>דוא"ל</th><th>תפקיד</th><th>סטטוס</th><th>בתי ספר</th><th>נרשם</th><th>פעולות</th></tr>
     ${staff.map(u => `<tr class="${u.status === "pending" ? "row-pending" : ""}">
       <td><b>${esc(u.displayName || u.name)}</b></td><td dir="ltr">${esc(u.email || "")}</td>
-      <td>${esc(ROLE[u.role] || u.role)}</td>
+      <td>${esc(ROLE[u.role] || u.role)}${u.role === "teacher" && u.examiner ? ` <span class="status st-approved">+ בוחן</span>` : ""}
+        ${u.leadTeacherUid ? `<div class="small muted">שותף/ה של ${esc(u.leadTeacherName || "")}</div>` : u.requestedLeadUid ? `<div class="small muted">מבקש/ת להיות שותף/ה של ${esc(u.requestedLeadName || "")}</div>` : ""}</td>
       <td><span class="status ${u.status === "approved" ? "st-approved" : u.status === "pending" ? "st-submitted" : "st-returned"}">${STATUS[u.status] || u.status}</span></td>
       <td class="small">${(u.schoolIds || []).map(sName).map(esc).join(", ") || "—"}</td>
       <td class="small">${fmtDate(u.createdAt)}</td>
@@ -83,17 +84,21 @@ async function users(body, session) {
   const byId = id => staff.find(u => u.id === id);
   $$("[data-approve]", body).forEach(b => b.onclick = async () => {
     const u = byId(b.dataset.approve);
-    if (u.role === "examiner" && !(u.schoolIds || []).length) return editUser(u, schools, session, () => users(body, session), true);
-    await setUser(u.id, { status: "approved" }, session, `אישור ${ROLE[u.role]}`, u.displayName);
+    if (!(u.schoolIds || []).length && u.role !== "admin") return editUser(u, schools, staff, session, () => users(body, session), true);
+    const data = { status: "approved" };
+    if (u.requestedLeadUid && !u.leadTeacherUid) { data.leadTeacherUid = u.requestedLeadUid; data.leadTeacherName = u.requestedLeadName || ""; }
+    await setUser(u.id, data, session, `אישור ${ROLE[u.role]}`, u.displayName);
+    await syncTeacherDirectory({ ...u, ...data });
     users(body, session);
   });
   $$("[data-block]", body).forEach(b => b.onclick = async () => {
     const u = byId(b.dataset.block);
     if (!(await confirmBox(`לחסום את ${u.displayName}? הגישה שלו/ה תיחסם עד לאישור מחדש.`))) return;
     await setUser(u.id, { status: "blocked" }, session, "חסימת משתמש", u.displayName);
+    await syncTeacherDirectory({ ...u, status: "blocked" });
     users(body, session);
   });
-  $$("[data-edit]", body).forEach(b => b.onclick = () => editUser(byId(b.dataset.edit), schools, session, () => users(body, session)));
+  $$("[data-edit]", body).forEach(b => b.onclick = () => editUser(byId(b.dataset.edit), schools, staff, session, () => users(body, session)));
   $$("[data-reset]", body).forEach(b => b.onclick = async () => {
     if (!b.dataset.reset) return toast("אין כתובת דוא״ל", "err");
     try { await sendPasswordResetEmail(auth, b.dataset.reset); toast("נשלח קישור לאיפוס סיסמה ל-" + b.dataset.reset); logAction(session.profile, "שליחת איפוס סיסמה", b.dataset.reset); }
@@ -106,18 +111,58 @@ async function setUser(uid, data, session, action, target) {
   catch (e) { toast(errMsg(e), "err"); }
 }
 
-function editUser(u, schools, session, after, approving = false) {
+/** רשימת המורים שהתלמידים בוחרים בכניסה: רק מורה ראשי מאושר */
+async function syncTeacherDirectory(u) {
+  try {
+    const listed = u.role === "teacher" && u.status === "approved" && !u.leadTeacherUid && (u.schoolIds || []).length;
+    if (listed) await setDoc(doc(db, "teacherDirectory", u.id), { name: u.displayName || u.name || "", schoolIds: u.schoolIds, active: true });
+    else await deleteDoc(doc(db, "teacherDirectory", u.id)).catch(() => {});
+  } catch (e) { console.warn("teacherDirectory", e); }
+}
+
+function editUser(u, schools, staff, session, after, approving = false) {
+  const roles = Object.entries(ROLE).filter(([k]) => k !== "examiner" || u.role === "examiner");
+  const leads = staff.filter(t => t.role === "teacher" && t.id !== u.id && !t.leadTeacherUid);
+  const leadSel = u.leadTeacherUid || (approving ? u.requestedLeadUid : "") || "";
+  const checks = (cls, ids) => schools.map(s => `<label class="check"><input type="checkbox" class="${cls}" value="${esc(s.id)}" ${(ids || []).includes(s.id) ? "checked" : ""}> ${esc(s.name)}</label>`).join("");
   const m = modal(`הרשאות – ${u.displayName}`, `
-    <label>תפקיד <select id="euRole">${Object.entries(ROLE).map(([k, l]) => `<option value="${k}" ${k === u.role ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-    <div class="lbl">בתי ספר ${u.role === "examiner" ? "(הבוחן יראה את כל הפרויקטים בבתי הספר המסומנים)" : ""}</div>
-    <div class="checks col">${schools.map(s => `<label class="check"><input type="checkbox" value="${esc(s.id)}" ${(u.schoolIds || []).includes(s.id) ? "checked" : ""}> ${esc(s.name)}</label>`).join("")}</div>
+    <label>תפקיד <select id="euRole">${roles.map(([k, l]) => `<option value="${k}" ${k === u.role ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <div class="lbl">בתי ספר ${u.role === "examiner" ? "(הבוחן יראה את כל הפרויקטים בבתי הספר המסומנים)" : "(בית הספר שבו המורה מלמד/ת)"}</div>
+    <div class="checks col">${checks("sch", u.schoolIds)}</div>
+    <div id="euTeacherOnly">
+      <label class="check"><input type="checkbox" id="euExam" ${u.examiner ? "checked" : ""}> 📝 הרשאת בוחן – למורה ייפתח גם דשבורד בוחן</label>
+      <div id="euExamWrap"><div class="lbl">בתי ספר שבהם יבחן/תבחן (יראה את כל הפרויקטים בהם ויוכל לתת ציון)</div>
+        <div class="checks col">${checks("exs", u.examSchoolIds)}</div></div>
+      <label>מורה שותף/ה של
+        <select id="euLead"><option value="">— מורה ראשי/ת (לא שותף/ה) —</option>
+          ${leads.map(t => `<option value="${esc(t.id)}" ${t.id === leadSel ? "selected" : ""}>${esc(t.displayName || t.name)}</option>`).join("")}</select></label>
+      <p class="muted small">מורה שותף/ה רואה ומנהל/ת את הצוותים של המורה הראשי/ת, ואינו/ה מופיע/ה ברשימת המורים במסך הכניסה של התלמידים.</p>
+    </div>
     <label class="check"><input type="checkbox" id="euApproved" ${u.status === "approved" || approving ? "checked" : ""}> חשבון פעיל (מאושר)</label>
     <button class="btn" id="euSave">שמירה</button>`);
+  const sync = () => {
+    const isT = m.querySelector("#euRole").value === "teacher";
+    m.querySelector("#euTeacherOnly").style.display = isT ? "" : "none";
+    m.querySelector("#euExamWrap").style.display = isT && m.querySelector("#euExam").checked ? "" : "none";
+  };
+  m.querySelector("#euRole").onchange = sync;
+  m.querySelector("#euExam").onchange = sync;
+  sync();
   m.querySelector("#euSave").onclick = async () => {
-    const schoolIds = [...m.querySelectorAll(".checks input:checked")].map(i => i.value);
+    const schoolIds = [...m.querySelectorAll("input.sch:checked")].map(i => i.value);
     const role = m.querySelector("#euRole").value;
     if (role !== "admin" && !schoolIds.length) return toast("יש לבחור לפחות בית ספר אחד", "err");
-    await setUser(u.id, { role, schoolIds, status: m.querySelector("#euApproved").checked ? "approved" : "pending" }, session, "עדכון הרשאות", u.displayName);
+    const data = { role, schoolIds, status: m.querySelector("#euApproved").checked ? "approved" : "pending" };
+    if (role === "teacher") {
+      const examiner = m.querySelector("#euExam").checked;
+      const examSchoolIds = [...m.querySelectorAll("input.exs:checked")].map(i => i.value);
+      if (examiner && !examSchoolIds.length) return toast("בחרו לפחות בית ספר אחד לבחינה", "err");
+      const leadId = m.querySelector("#euLead").value;
+      const lead = leads.find(t => t.id === leadId);
+      Object.assign(data, { examiner, examSchoolIds: examiner ? examSchoolIds : [], leadTeacherUid: leadId || null, leadTeacherName: lead ? (lead.displayName || lead.name || "") : null });
+    }
+    await setUser(u.id, data, session, "עדכון הרשאות", u.displayName);
+    await syncTeacherDirectory({ ...u, ...data });
     m.close(); after();
   };
 }
@@ -166,12 +211,12 @@ async function projects(body, session) {
       <input id="pjSearch" placeholder="חיפוש צוות / פרויקט / מורה">
     </div>
     <div class="table-wrap"><table class="grid" id="pjTable">
-      <tr><th>צוות</th><th>בית ספר</th><th>כיתה</th><th>מורה</th><th>פרויקט</th><th>יח"ל</th><th>התקדמות</th><th>ציון</th><th>סיסמה</th><th></th></tr>
+      <tr><th>צוות</th><th>בית ספר</th><th>מורה</th><th>פרויקט</th><th>יח"ל</th><th>התקדמות</th><th>ציון</th><th>סיסמה</th><th></th></tr>
       ${all.map(p => {
         const g = gradeOf[p.teamUid] || [];
         const avg = g.length ? Math.round(g.reduce((a, x) => a + (x.total || 0), 0) / g.length) : "";
         return `<tr data-school="${esc(p.schoolId)}" data-text="${esc([p.displayName, dataOf(p, "main").projectName, p.teacherName].join(" ").toLowerCase())}">
-          <td><b>${esc(p.displayName)}</b></td><td>${esc(p.schoolName || "")}</td><td>${esc(p.className || "")}</td><td>${esc(p.teacherName || "")}</td>
+          <td><b>${esc(p.displayName)}</b></td><td>${esc(p.schoolName || "")}</td><td>${esc(p.teacherName || "")}</td>
           <td>${esc(dataOf(p, "main").projectName || "")}</td><td>${esc(p.units || "—")}</td><td>${progressOf(p).pct}%</td>
           <td>${avg !== "" ? `<span class="score">${avg}</span>` : "—"}</td>
           <td><code>${esc(pw[p.teamUid] || "")}</code></td>

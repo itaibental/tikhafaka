@@ -1,12 +1,12 @@
 // ===== רינדור תיק ההפקה – משותף לתלמידים (עריכה) ולצוות החינוכי (צפייה) =====
 import {
   db, doc, updateDoc, setDoc, addDoc, deleteDoc, collection, serverTimestamp
-} from "./firebase.js?v=20261210b";
+} from "./firebase.js?v=20261210c";
 import {
   PARTS, SECTIONS, sectionsFor, COMPONENTS, EPISODE_FIELDS, SEGMENT_TYPES, INSERT_KINDS,
   defaultSegments, CARD_KINDS, USE_IN, GUIDE_POINTS, SUMMARY_GROUPS, MIN_HIGHLIGHTS, uid
-} from "./data.js?v=20261210b";
-import { esc, nl2br, $, $$, toast, debounce, errMsg, spotifyEmbed, confirmBox, fmtDate, tracked } from "./ui.js?v=20261210b";
+} from "./data.js?v=20261210c";
+import { esc, nl2br, $, $$, toast, debounce, errMsg, spotifyEmbed, confirmBox, fmtDate, tracked } from "./ui.js?v=20261210c";
 
 export const STATUS = {
   todo: { label: "טרם התחיל", cls: "st-todo" },
@@ -198,7 +198,7 @@ export function renderSectionHtml(sec, ctx) {
       case "members": {
         const members = p.members || [];
         html += `<div class="block"><h3>שמות חברי הקבוצה</h3>
-          <p class="muted small">בית הספר: <b>${esc(p.schoolName || "")}</b> · כיתה: <b>${esc(p.className || "")}</b> · המורה המלווה: <b>${esc(p.teacherName || "")}</b> · היקף הבחינה: <b>${esc(unitsLabel(p))}</b> <span class="muted">(נקבע על ידי המורה)</span></p>
+          <p class="muted small">בית הספר: <b>${esc(p.schoolName || "")}</b> · המורה המלווה: <b>${esc(p.teacherName || "")}</b> · היקף הבחינה: <b>${esc(unitsLabel(p))}</b> <span class="muted">(נקבע על ידי המורה)</span></p>
           <div class="members">${members.map((m, i) => {
             const photo = d[`photo${i}`] || "";
             const img = /^https?:\/\//.test(photo) ? `<img src="${esc(photo)}" alt="" onerror="this.style.display='none'">` : `<div class="ph">👤</div>`;

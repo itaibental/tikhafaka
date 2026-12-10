@@ -7,7 +7,7 @@ import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs,
   query, where, orderBy, limit, serverTimestamp, writeBatch, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { firebaseConfig } from "./config.js?v=20261210b";
+import { firebaseConfig } from "./config.js?v=20261210c";
 
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
@@ -44,6 +44,26 @@ export async function logAction(profile, action, target = "") {
       at: serverTimestamp()
     });
   } catch (e) { console.warn("log failed", e); }
+}
+
+/**
+ * יצירת צוות על ידי מורה: נוצר חשבון לצוות באפליקציה משנית, והמסמכים נכתבים בשם הצוות –
+ * בלי לנתק את המורה.  writeDocs(batch, db2, uid) מוסיף את המסמכים ל-batch.
+ */
+export async function createTeamAccount(authEmail, password, writeDocs) {
+  const secondary = initializeApp(firebaseConfig, "team-" + Date.now());
+  try {
+    const a2 = getAuth(secondary);
+    const db2 = getFirestore(secondary);
+    const cred = await createUserWithEmailAndPassword(a2, authEmail, password);
+    const batch = writeBatch(db2);
+    writeDocs(batch, db2, cred.user.uid);
+    await batch.commit();
+    await signOut(a2);
+    return cred.user.uid;
+  } finally {
+    await deleteApp(secondary);
+  }
 }
 
 /**

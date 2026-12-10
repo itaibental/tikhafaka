@@ -1,43 +1,50 @@
 import {
-  db, collection, query, where, list, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, logAction
-} from "../firebase.js?v=20261210b";
-import { esc, $, $$, toast, errMsg, confirmBox, fmtDate } from "../ui.js?v=20261210b";
-import { progressOf, pendingApprovals, dataOf, isUnits5 } from "../portfolio.js?v=20261210b";
+  db, collection, query, where, list, updateDoc, setDoc, doc, serverTimestamp, logAction, createTeamAccount
+} from "../firebase.js?v=20261210c";
+import { TEAM_EMAIL_DOMAIN } from "../config.js?v=20261210c";
+import { esc, $, $$, toast, errMsg, fmtDate, randomPassword } from "../ui.js?v=20261210c";
+import { progressOf, pendingApprovals, dataOf } from "../portfolio.js?v=20261210c";
+import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261210c";
+import { canExamine } from "../roles.js?v=20261210c";
+
+/** לשוניות מורה / בוחן – מוצגות רק למורה שקיבל הרשאת בוחן */
+export function staffTabs(profile, active) {
+  if (!(profile.role === "teacher" && canExamine(profile))) return "";
+  return `<div class="tabs no-print"><a class="tab ${active === "teacher" ? "active" : ""}" href="#/">👩‍🏫 דשבורד מורה</a>
+    <a class="tab ${active === "exam" ? "active" : ""}" href="#/exam">📝 דשבורד בוחן</a></div>`;
+}
 
 export async function renderTeacher(view, session) {
   const me = session.profile;
+  const isCo = !!me.leadTeacherUid;
+  const leadUid = me.leadTeacherUid || me.id;
+  const leadName = isCo ? (me.leadTeacherName || "") : (me.displayName || me.name || "");
   view.innerHTML = `<p class="muted">טוען...</p>`;
-  // כל שאילתה נטענת בנפרד – תקלה באחת לא מסתירה את שאר הדשבורד
+
+  // המורה הראשי מופיע ברשימת המורים שהתלמידים בוחרים בכניסה
+  if (!isCo && (me.schoolIds || []).length) {
+    setDoc(doc(db, "teacherDirectory", me.id), { name: leadName, schoolIds: me.schoolIds, active: true }, { merge: true })
+      .catch(e => console.warn("teacherDirectory", e));
+  }
+
   const loadErrors = [];
   const safe = (label, q) => list(q).catch(e => { console.error(label, e); loadErrors.push(`${label}: ${errMsg(e)}`); return []; });
-  const [classes, projects, secrets, schools] = await Promise.all([
-    safe("כיתות", query(collection(db, "classes"), where("teacherUid", "==", me.id))),
-    safe("צוותים", query(collection(db, "projects"), where("teacherUid", "==", me.id))),
-    safe("סיסמאות", query(collection(db, "secrets"), where("teacherUid", "==", me.id))),
+  const [projects, secrets, schools] = await Promise.all([
+    safe("צוותים", query(collection(db, "projects"), where("teacherUid", "==", leadUid))),
+    safe("סיסמאות", query(collection(db, "secrets"), where("teacherUid", "==", leadUid))),
     safe("בתי ספר", collection(db, "schools"))
   ]);
   const pw = Object.fromEntries(secrets.map(s => [s.id, s.password]));
   const mySchools = schools.filter(s => (me.schoolIds || []).includes(s.id));
-  classes.sort((a, b) => a.name.localeCompare(b.name, "he"));
+  projects.sort((a, b) => (a.displayName || "").localeCompare(b.displayName || "", "he"));
   const allPending = projects.flatMap(p => pendingApprovals(p).map(s => ({ p, s })));
 
   view.innerHTML = `
+    ${staffTabs(me, "teacher")}
     <div class="dash-head"><div><h1>שלום ${esc(me.displayName || me.name)}</h1>
-      <p class="muted">${esc(mySchools.map(s => s.name).join(", "))} · ${classes.length} כיתות · ${projects.length} צוותים</p></div></div>
+      <p class="muted">${esc(mySchools.map(s => s.name).join(", "))} · ${projects.length} צוותים${isCo ? ` · מורה שותף/ה של ${esc(leadName)}` : ""}</p></div></div>
 
-    ${loadErrors.length ? `<div class="notice warn"><b>חלק מהנתונים לא נטענו:</b><br>${loadErrors.map(esc).join("<br>")}<br><span class="small">צלמו מסך ושלחו לתמיכה.</span></div>` : ""}
-
-    <div class="card classes-card">
-      <div class="row between"><h2>הכיתות שלי</h2></div>
-      <p class="muted small">התלמידים בוחרים את בית הספר ואת הכיתה שלך בעת יצירת הצוות. בטבלת הצוותים קובעים לכל צוות אם הפרוייקט יוגש ל-3 או ל-5 יח"ל.</p>
-      ${!mySchools.length ? `<div class="notice warn">החשבון שלך עדיין לא משויך לבית ספר, ולכן אי אפשר ליצור כיתה. המנהל צריך לשייך אותך לבית ספר (ניהול ← משתמשים והרשאות ← הרשאות).</div>` : ""}
-      <div class="row wrap">
-        <input id="clsName" placeholder="שם הכיתה, למשל: י״א 2 תקשורת" maxlength="50">
-        ${mySchools.length > 1 ? `<select id="clsSchool">${mySchools.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select>` : ""}
-        <button class="btn" id="addCls">+ יצירת כיתה</button>
-      </div>
-      ${!classes.length ? `<p class="muted">עדיין אין כיתות. צרו כיתה כדי שהתלמידים יוכלו להצטרף.</p>` : ""}
-    </div>
+    ${loadErrors.length ? `<div class="notice warn"><b>חלק מהנתונים לא נטענו:</b><br>${loadErrors.map(esc).join("<br>")}</div>` : ""}
 
     <div class="stats">
       <div class="stat"><b>${projects.length}</b><span>צוותים</span></div>
@@ -49,30 +56,51 @@ export async function renderTeacher(view, session) {
     ${allPending.length ? `<div class="card"><h2>ממתינים לאישור שלך</h2><ul class="plain">
       ${allPending.map(({ p, s }) => `<li><a href="#/view/${p.teamUid}/sec/${s.id}"><b>${esc(p.displayName)}</b> – ${esc(s.title)}</a></li>`).join("")}</ul></div>` : ""}
 
+    <div class="card">
+      <h2>הצוותים שלי</h2>
+      <p class="muted small">צוותים נוספים על ידיך או נרשמים בעצמם (בוחרים בית ספר ואת שמך). כאן קובעים לכל צוות אם יוגש ל-3 או ל-5 יח"ל.</p>
+      ${projects.length ? `<div class="table-wrap"><table class="grid">
+        <tr><th>צוות</th><th>נושא / שם הפרויקט</th><th>יח"ל</th><th>סיסמה</th><th>התקדמות</th><th>ממתין</th><th>עדכון</th><th></th></tr>
+        ${projects.map(p => {
+          const prog = progressOf(p), pend = pendingApprovals(p).length, m = dataOf(p, "main");
+          return `<tr><td><b>${esc(p.displayName)}</b></td>
+            <td>${m.projectName ? `<b>${esc(m.projectName)}</b><br>` : ""}<span class="small muted">${esc((m.projectDescription || "").slice(0, 90))}</span></td>
+            <td><select class="inline-select" data-units="${esc(p.teamUid)}">
+              <option value="" ${!p.units ? "selected" : ""}>לא נקבע</option>
+              <option value="3" ${Number(p.units) === 3 ? "selected" : ""}>3</option>
+              <option value="5" ${Number(p.units) === 5 ? "selected" : ""}>5</option></select></td>
+            <td><code class="pw" title="לחצו להצגה" data-pw="${esc(pw[p.teamUid] || "")}">••••••</code></td>
+            <td><div class="bar"><div style="width:${prog.pct}%"></div></div><span class="small">${prog.pct}%</span></td>
+            <td>${pend ? `<span class="status st-submitted">${pend}</span>` : "—"}</td>
+            <td class="small">${fmtDate(p.updatedAt)}</td>
+            <td><a class="btn sm" href="#/view/${p.teamUid}">צפייה בתוכן</a></td></tr>`;
+        }).join("")}</table></div>` : `<p class="muted">עדיין אין צוותים. הוסיפו צוות למטה, או בקשו מהתלמידים להירשם.</p>`}
+    </div>
 
-    ${classes.map(c => {
-      const teams = projects.filter(p => p.classId === c.id).sort((a, b) => a.displayName.localeCompare(b.displayName, "he"));
-      return `<div class="card">
-        <div class="row between"><h2>${esc(c.name)}</h2>
-          <span class="row"><button class="btn ghost sm" data-rename="${esc(c.id)}">שינוי שם</button>
-          ${teams.length ? "" : `<button class="btn ghost sm" data-delcls="${esc(c.id)}">מחיקה</button>`}</span></div>
-        ${teams.length ? `<div class="table-wrap"><table class="grid">
-          <tr><th>צוות</th><th>שם הפרויקט</th><th>יח"ל</th><th>סיסמה</th><th>התקדמות</th><th>ממתין לאישור</th><th>עדכון אחרון</th><th></th></tr>
-          ${teams.map(p => {
-            const prog = progressOf(p), pend = pendingApprovals(p).length;
-            return `<tr><td><b>${esc(p.displayName)}</b></td><td>${esc(dataOf(p, "main").projectName || "")}</td>
-              <td><select class="inline-select" data-units="${esc(p.teamUid)}">
-                <option value="" ${!p.units ? "selected" : ""}>לא נקבע</option>
-                <option value="3" ${Number(p.units) === 3 ? "selected" : ""}>3</option>
-                <option value="5" ${Number(p.units) === 5 ? "selected" : ""}>5</option></select></td>
-              <td><code class="pw" title="לחצו להצגה" data-pw="${esc(pw[p.teamUid] || "")}">••••••</code></td>
-              <td><div class="bar"><div style="width:${prog.pct}%"></div></div><span class="small">${prog.pct}%</span></td>
-              <td>${pend ? `<span class="status st-submitted">${pend}</span>` : "—"}</td>
-              <td class="small">${fmtDate(p.updatedAt)}</td>
-              <td><a class="btn sm" href="#/view/${p.teamUid}">צפייה בתוכן</a></td></tr>`;
-          }).join("")}</table></div>` : `<p class="muted">אין עדיין צוותים בכיתה.</p>`}
-      </div>`;
-    }).join("")}`;
+    <div class="card" id="addTeamCard">
+      <h2>➕ הוספת צוות</h2>
+      ${!mySchools.length ? `<div class="notice warn">החשבון שלך עדיין לא משויך לבית ספר. המנהל צריך לשייך אותך לבית ספר.</div>` : `
+      <p class="muted small">כתבו את השמות המלאים (שם פרטי ושם משפחה) של 1–3 תלמידים ואת נושא הפרויקט. התלמידים ייכנסו עם הסיסמה שמופיעה כאן.</p>
+      <div class="grid3">
+        <label>תלמיד/ה 1 <input id="tm1" maxlength="60" placeholder="שם פרטי ושם משפחה"></label>
+        <label>תלמיד/ה 2 <input id="tm2" maxlength="60" placeholder="לא חובה"></label>
+        <label>תלמיד/ה 3 <input id="tm3" maxlength="60" placeholder="לא חובה"></label>
+      </div>
+      <label>נושא הפרויקט <textarea id="tTopic" rows="2" placeholder="על מה יעסוק הפודקאסט?"></textarea></label>
+      <div class="row wrap">
+        <label>שם הפרויקט (לא חובה) <input id="tName" maxlength="80"></label>
+        ${mySchools.length > 1 ? `<label>בית ספר <select id="tSchool">${mySchools.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label>` : ""}
+        <label>סיסמה לצוות <input id="tPass" value="${esc(randomPassword())}" maxlength="40"></label>
+      </div>
+      <button class="btn" id="tAdd">יצירת הצוות</button>`}
+    </div>
+
+    ${isCo ? "" : `<div class="card">
+      <h2>👥 מורה שותף</h2>
+      <p class="muted small">מורה שותף מקבל חשבון משלו, ואחרי אישור המנהל רואה ומנהל את כל הצוותים שלך. מסרו לו את הדוא"ל והסיסמה – הוא יוכל לשנות אותה ב"החשבון שלי".</p>
+      <div id="coForm">${coTeacherFields()}</div>
+      <button class="btn ghost" id="coAdd">רישום המורה השותף</button>
+    </div>`}`;
 
   $$("[data-units]", view).forEach(sel => sel.onchange = async () => {
     const p = projects.find(x => x.teamUid === sel.dataset.units);
@@ -84,27 +112,46 @@ export async function renderTeacher(view, session) {
   });
   $$("[data-pw]", view).forEach(el => el.onclick = () => { el.textContent = el.textContent.startsWith("•") ? (el.dataset.pw || "—") : "••••••"; });
 
-  $("#addCls").onclick = async () => {
-    const name = $("#clsName").value.trim();
-    const schoolId = $("#clsSchool")?.value || mySchools[0]?.id || (me.schoolIds || [])[0];
-    if (!name) return toast("הזינו שם כיתה", "err");
-    if (!schoolId) return toast("לא משויך בית ספר לחשבון. פנו למנהל", "err");
+  const addBtn = $("#tAdd");
+  if (addBtn) addBtn.onclick = async () => {
+    const members = ["tm1", "tm2", "tm3"].map(id => cleanName($("#" + id).value)).filter(Boolean);
+    const topic = $("#tTopic").value.trim(), projectName = $("#tName").value.trim(), password = $("#tPass").value.trim();
+    const schoolId = $("#tSchool")?.value || mySchools[0].id;
+    if (!members.length) return toast("יש להזין לפחות שם תלמיד אחד", "err");
+    if (members.some(m => !isFullName(m))) return toast("יש לכתוב שם מלא – שם פרטי ושם משפחה – לכל תלמיד/ה", "err");
+    if (!topic) return toast("כתבו את נושא הפרויקט", "err");
+    if (password.length < 6) return toast("הסיסמה חייבת להכיל לפחות 6 תווים", "err");
+    addBtn.disabled = true; addBtn.textContent = "יוצר צוות...";
+    const authEmail = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}@${TEAM_EMAIL_DOMAIN}`;
     try {
-      await addDoc(collection(db, "classes"), { name, schoolId, teacherUid: me.id, teacherName: me.displayName || me.name || "", createdAt: serverTimestamp() });
-      logAction(me, "יצירת כיתה", name);
-      toast("הכיתה נוצרה");
+      let displayName = "";
+      await createTeamAccount(authEmail, password, (batch, db2, uid) => {
+        displayName = addTeamDocs(batch, db2, uid, {
+          members, password, authEmail, schoolId, schoolName: mySchools.find(s => s.id === schoolId)?.name || "",
+          teacherUid: leadUid, teacherName: leadName, topic, projectName, createdBy: "teacher"
+        });
+      });
+      logAction(me, "הוספת צוות על ידי המורה", displayName);
+      toast(`הצוות נוצר. סיסמה: ${password}`);
       renderTeacher(view, session);
-    } catch (e) { toast(errMsg(e), "err"); }
+    } catch (e) {
+      console.error(e); toast(errMsg(e), "err");
+      addBtn.disabled = false; addBtn.textContent = "יצירת הצוות";
+    }
   };
-  $$("[data-rename]", view).forEach(b => b.onclick = async () => {
-    const name = prompt("שם חדש לכיתה:");
-    if (!name) return;
-    try { await updateDoc(doc(db, "classes", b.dataset.rename), { name: name.trim() }); renderTeacher(view, session); }
-    catch (e) { toast(errMsg(e), "err"); }
-  });
-  $$("[data-delcls]", view).forEach(b => b.onclick = async () => {
-    if (!(await confirmBox("למחוק את הכיתה?"))) return;
-    try { await deleteDoc(doc(db, "classes", b.dataset.delcls)); renderTeacher(view, session); }
-    catch (e) { toast(errMsg(e), "err"); }
-  });
+
+  const coBtn = $("#coAdd");
+  if (coBtn) coBtn.onclick = async () => {
+    const co = readCoTeacher($("#coForm"));
+    if (!co.email) return toast(co.error || "מלאו את פרטי המורה השותף", "err");
+    if (co.email.toLowerCase() === (me.email || "").toLowerCase()) return toast("זה הדוא״ל שלך", "err");
+    coBtn.disabled = true;
+    try {
+      await registerCoTeacher(co, me.id, leadName, me.schoolIds || []);
+      logAction(me, "רישום מורה שותף", co.name);
+      toast("המורה השותף נרשם וממתין לאישור המנהל");
+      $$("#coForm input").forEach(i => { i.value = ""; });
+    } catch (e) { toast(errMsg(e), "err"); }
+    coBtn.disabled = false;
+  };
 }

@@ -285,7 +285,7 @@ iframe.spotify { width: 100%; border-radius: 12px; margin-top: .5rem; }
 
 /* ---- responsive ---- */
 @media (max-width: 1350px) {
-  .with-panel .episode-layout, .viewer .episode-layout { grid-template-columns: 1fr; }
+  .with-panel .episode-layout, .viewer .episode-layout { grid-template-columns: minmax(0, 1fr); }
   .with-panel .ep-side, .viewer .ep-side { position: static; max-height: none; }
 }
 @media (max-width: 900px) {
@@ -305,3 +305,53 @@ iframe.spotify { width: 100%; border-radius: 12px; margin-top: .5rem; }
   .summary-page { box-shadow: none; padding: 0; }
   .container { max-width: none; padding: 0; }
 }
+
+/* הוספת צוות ומורה שותף */
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 800px) { .grid3 { grid-template-columns: 1fr; } }
+.co-box { border: 1px dashed #9db6dc; border-radius: 12px; padding: 8px 12px; margin: 8px 0; background: #f4f8ff; }
+.co-box summary { cursor: pointer; font-weight: 600; }
+.tabs a.tab { text-decoration: none; display: inline-block; }
+
+/* ===== מובייל: מילוי התיק מהטלפון ===== */
+.fp-toggle { display: none; }
+.with-panel > *, .viewer > *, .episode-layout > * { min-width: 0; }
+@media (max-width: 900px) {
+  .episode-layout, .viewer, .with-panel { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+  .fp-toggle { display: flex; width: 100%; justify-content: space-between; align-items: center; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: .6rem .9rem; font: inherit; font-weight: 700; color: var(--brand); cursor: pointer; box-shadow: var(--shadow); }
+  .fp-toggle::after { content: "▾"; }
+  .fp-toggle.open::after { content: "▴"; }
+  .with-panel .fill-panel { display: none; max-height: 55vh; }
+  .with-panel .fill-panel.open { display: block; }
+  .viewer-nav { max-height: 40vh; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+  .grid3 { grid-template-columns: 1fr; }
+  .row.wrap > label, .row.wrap > input, .row.wrap > select { flex: 1 1 100%; }
+  .dash-head { flex-wrap: wrap; }
+}
+@media (max-width: 600px) {
+  html { -webkit-text-size-adjust: 100%; }
+  .topbar { padding: .45rem .7rem; gap: .4rem; }
+  .brand { font-size: 1.05rem; }
+  .who { gap: .3rem; font-size: .9rem; }
+  .who .badge { display: none; }
+  .who-name { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .btn.sm { padding: .3rem .55rem; }
+  .container { margin: .35rem; padding: .7rem; }
+  .card { padding: .85rem; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  h1 { font-size: 1.3rem; } h2 { font-size: 1.15rem; }
+  .modal { width: calc(100vw - 1.2rem); max-height: 90vh; overflow-y: auto; }
+  input, select, textarea { font-size: 16px; } /* מונע הגדלה אוטומטית באייפון */
+  .seg-head .dur { flex: 1 1 70px; }
+  .seg-tools { margin-inline-start: 0; width: 100%; justify-content: flex-end; }
+}
+@media (max-width: 600px) {
+  .rcards.big { grid-template-columns: minmax(0, 1fr); }
+  .segment, .rcard { overflow-wrap: anywhere; }
+}
+.row.add-seg { flex-wrap: wrap; }
+.row.add-seg select { flex: 1 1 160px; width: auto; }
+.row { min-width: 0; }
+@media (max-width: 600px) { .row:not(.no-wrap) { flex-wrap: wrap; } }

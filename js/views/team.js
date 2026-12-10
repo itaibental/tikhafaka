@@ -1,11 +1,11 @@
-import { db, collection, query, orderBy, list, getOne, logAction } from "../firebase.js?v=20261210b";
-import { sectionById, MIN_HIGHLIGHTS } from "../data.js?v=20261210b";
-import { esc, $, toast, errMsg, confirmBox, nl2br, debounce } from "../ui.js?v=20261210b";
+import { db, collection, query, orderBy, list, getOne, logAction } from "../firebase.js?v=20261210c";
+import { sectionById, MIN_HIGHLIGHTS } from "../data.js?v=20261210c";
+import { esc, $, toast, errMsg, confirmBox, nl2br, debounce } from "../ui.js?v=20261210c";
 import {
   PARTS, sectionsFor, isUnits5, unitsLabel, statusOf, statusBadge, progressOf, partProgress, stageOf,
   makeSaver, renderSectionHtml, bindSection, renderEpisodeHtml, bindEpisode,
   renderResearchHtml, bindResearch, summaryHtml, commentsHtml, researchTabs, fillOf, fillIcon, fillPanelHtml
-} from "../portfolio.js?v=20261210b";
+} from "../portfolio.js?v=20261210c";
 
 let ctx = null;
 
@@ -45,7 +45,7 @@ function dashboard(view) {
     <div class="dash-head">
       <div>
         <h1>${esc(name || "תיק ההפקה שלנו")}</h1>
-        <p class="muted">${esc(p.displayName)} · ${esc(p.schoolName || "")} · ${esc(p.className || "")} · ${esc(unitsLabel(p))}</p>
+        <p class="muted">${esc(p.displayName)} · ${esc(p.schoolName || "")} · ${esc(p.teacherName || "")} · ${esc(unitsLabel(p))}</p>
       </div>
       <div class="progress-ring" style="--p:${prog.pct}"><span>${prog.pct}%</span></div>
     </div>
@@ -130,6 +130,7 @@ function sectionPage(view, sid, sub) {
 
     view.innerHTML = `
      <div class="with-panel">
+      <button type="button" class="fp-toggle no-print" onclick="this.classList.toggle('open');document.getElementById('fillPanel').classList.toggle('open')">📋 מצב מילוי הסעיפים</button>
       <aside class="fill-panel" id="fillPanel">${fillPanelHtml(ctx, sid, id => "#/s/" + id)}</aside>
       <div class="panel-main">
       <nav class="crumbs"><a href="#/">תיק ההפקה</a> › <span>${esc(PARTS.find(x => x.id === sec.part)?.title || "")}</span></nav>
