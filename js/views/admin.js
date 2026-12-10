@@ -1,9 +1,9 @@
 import {
   db, auth, collection, query, where, orderBy, limit, list, getOne, addDoc, updateDoc, deleteDoc, doc,
   serverTimestamp, sendPasswordResetEmail, resetTeamPassword, logAction
-} from "../firebase.js?v=20261210a";
-import { esc, $, $$, toast, errMsg, confirmBox, fmtDate, modal, randomPassword } from "../ui.js?v=20261210a";
-import { progressOf, pendingApprovals, dataOf, isUnits5 } from "../portfolio.js?v=20261210a";
+} from "../firebase.js?v=20261210b";
+import { esc, $, $$, toast, errMsg, confirmBox, fmtDate, modal, randomPassword } from "../ui.js?v=20261210b";
+import { progressOf, pendingApprovals, dataOf, isUnits5 } from "../portfolio.js?v=20261210b";
 
 const TABS = [
   ["overview", "סקירה"], ["users", "משתמשים והרשאות"], ["schools", "בתי ספר"],

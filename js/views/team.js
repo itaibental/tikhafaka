@@ -1,11 +1,11 @@
-import { db, collection, query, orderBy, list, getOne, logAction } from "../firebase.js?v=20261210a";
-import { sectionById, MIN_HIGHLIGHTS } from "../data.js?v=20261210a";
-import { esc, $, toast, errMsg, confirmBox, nl2br, debounce } from "../ui.js?v=20261210a";
+import { db, collection, query, orderBy, list, getOne, logAction } from "../firebase.js?v=20261210b";
+import { sectionById, MIN_HIGHLIGHTS } from "../data.js?v=20261210b";
+import { esc, $, toast, errMsg, confirmBox, nl2br, debounce } from "../ui.js?v=20261210b";
 import {
   PARTS, sectionsFor, isUnits5, unitsLabel, statusOf, statusBadge, progressOf, partProgress, stageOf,
   makeSaver, renderSectionHtml, bindSection, renderEpisodeHtml, bindEpisode,
   renderResearchHtml, bindResearch, summaryHtml, commentsHtml, researchTabs, fillOf, fillIcon, fillPanelHtml
-} from "../portfolio.js?v=20261210a";
+} from "../portfolio.js?v=20261210b";
 
 let ctx = null;
 

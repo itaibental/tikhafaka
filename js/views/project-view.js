@@ -1,13 +1,13 @@
 import {
   db, doc, setDoc, addDoc, collection, query, orderBy, list, getOne, serverTimestamp, updateDoc, logAction
-} from "../firebase.js?v=20261210a";
-import { sectionById, RUBRIC, COMPONENTS, MIN_HIGHLIGHTS } from "../data.js?v=20261210a";
-import { esc, $, $$, toast, errMsg, nl2br, modal, fmtDate } from "../ui.js?v=20261210a";
+} from "../firebase.js?v=20261210b";
+import { sectionById, RUBRIC, COMPONENTS, MIN_HIGHLIGHTS } from "../data.js?v=20261210b";
+import { esc, $, $$, toast, errMsg, nl2br, modal, fmtDate } from "../ui.js?v=20261210b";
 import {
   PARTS, sectionsFor, isUnits5, unitsLabel, statusOf, statusBadge, progressOf, stageOf, dataOf,
   renderSectionHtml, renderEpisodeHtml, renderResearchHtml, summaryHtml, commentsHtml, makeSaver, fillPanelHtml
-} from "../portfolio.js?v=20261210a";
-import { openTeamPasswordModal } from "./admin.js?v=20261210a";
+} from "../portfolio.js?v=20261210b";
+import { openTeamPasswordModal } from "./admin.js?v=20261210b";
 
 export async function renderProjectView(view, session, tid) {
   const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/").filter(Boolean); // view/tid/...

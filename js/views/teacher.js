@@ -1,17 +1,20 @@
 import {
   db, collection, query, where, list, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, logAction
-} from "../firebase.js?v=20261210a";
-import { esc, $, $$, toast, errMsg, confirmBox, fmtDate } from "../ui.js?v=20261210a";
-import { progressOf, pendingApprovals, dataOf, isUnits5 } from "../portfolio.js?v=20261210a";
+} from "../firebase.js?v=20261210b";
+import { esc, $, $$, toast, errMsg, confirmBox, fmtDate } from "../ui.js?v=20261210b";
+import { progressOf, pendingApprovals, dataOf, isUnits5 } from "../portfolio.js?v=20261210b";
 
 export async function renderTeacher(view, session) {
   const me = session.profile;
   view.innerHTML = `<p class="muted">טוען...</p>`;
+  // כל שאילתה נטענת בנפרד – תקלה באחת לא מסתירה את שאר הדשבורד
+  const loadErrors = [];
+  const safe = (label, q) => list(q).catch(e => { console.error(label, e); loadErrors.push(`${label}: ${errMsg(e)}`); return []; });
   const [classes, projects, secrets, schools] = await Promise.all([
-    list(query(collection(db, "classes"), where("teacherUid", "==", me.id))),
-    list(query(collection(db, "projects"), where("teacherUid", "==", me.id))),
-    list(query(collection(db, "secrets"), where("teacherUid", "==", me.id))),
-    list(collection(db, "schools"))
+    safe("כיתות", query(collection(db, "classes"), where("teacherUid", "==", me.id))),
+    safe("צוותים", query(collection(db, "projects"), where("teacherUid", "==", me.id))),
+    safe("סיסמאות", query(collection(db, "secrets"), where("teacherUid", "==", me.id))),
+    safe("בתי ספר", collection(db, "schools"))
   ]);
   const pw = Object.fromEntries(secrets.map(s => [s.id, s.password]));
   const mySchools = schools.filter(s => (me.schoolIds || []).includes(s.id));
@@ -21,6 +24,20 @@ export async function renderTeacher(view, session) {
   view.innerHTML = `
     <div class="dash-head"><div><h1>שלום ${esc(me.displayName || me.name)}</h1>
       <p class="muted">${esc(mySchools.map(s => s.name).join(", "))} · ${classes.length} כיתות · ${projects.length} צוותים</p></div></div>
+
+    ${loadErrors.length ? `<div class="notice warn"><b>חלק מהנתונים לא נטענו:</b><br>${loadErrors.map(esc).join("<br>")}<br><span class="small">צלמו מסך ושלחו לתמיכה.</span></div>` : ""}
+
+    <div class="card classes-card">
+      <div class="row between"><h2>הכיתות שלי</h2></div>
+      <p class="muted small">התלמידים בוחרים את בית הספר ואת הכיתה שלך בעת יצירת הצוות. בטבלת הצוותים קובעים לכל צוות אם הפרוייקט יוגש ל-3 או ל-5 יח"ל.</p>
+      ${!mySchools.length ? `<div class="notice warn">החשבון שלך עדיין לא משויך לבית ספר, ולכן אי אפשר ליצור כיתה. המנהל צריך לשייך אותך לבית ספר (ניהול ← משתמשים והרשאות ← הרשאות).</div>` : ""}
+      <div class="row wrap">
+        <input id="clsName" placeholder="שם הכיתה, למשל: י״א 2 תקשורת" maxlength="50">
+        ${mySchools.length > 1 ? `<select id="clsSchool">${mySchools.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select>` : ""}
+        <button class="btn" id="addCls">+ יצירת כיתה</button>
+      </div>
+      ${!classes.length ? `<p class="muted">עדיין אין כיתות. צרו כיתה כדי שהתלמידים יוכלו להצטרף.</p>` : ""}
+    </div>
 
     <div class="stats">
       <div class="stat"><b>${projects.length}</b><span>צוותים</span></div>
@@ -32,16 +49,6 @@ export async function renderTeacher(view, session) {
     ${allPending.length ? `<div class="card"><h2>ממתינים לאישור שלך</h2><ul class="plain">
       ${allPending.map(({ p, s }) => `<li><a href="#/view/${p.teamUid}/sec/${s.id}"><b>${esc(p.displayName)}</b> – ${esc(s.title)}</a></li>`).join("")}</ul></div>` : ""}
 
-    <div class="card">
-      <div class="row between"><h2>הכיתות שלי</h2></div>
-      <p class="muted small">התלמידים בוחרים את בית הספר ואת הכיתה שלך בעת יצירת הצוות. בטבלת הצוותים קובעים לכל צוות אם הפרוייקט יוגש ל-3 או ל-5 יח"ל.</p>
-      <div class="row wrap">
-        <input id="clsName" placeholder="שם הכיתה, למשל: י״א 2 תקשורת" maxlength="50">
-        ${mySchools.length > 1 ? `<select id="clsSchool">${mySchools.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select>` : ""}
-        <button class="btn" id="addCls">+ יצירת כיתה</button>
-      </div>
-      ${!classes.length ? `<p class="muted">עדיין אין כיתות. צרו כיתה כדי שהתלמידים יוכלו להצטרף.</p>` : ""}
-    </div>
 
     ${classes.map(c => {
       const teams = projects.filter(p => p.classId === c.id).sort((a, b) => a.displayName.localeCompare(b.displayName, "he"));
@@ -79,7 +86,7 @@ export async function renderTeacher(view, session) {
 
   $("#addCls").onclick = async () => {
     const name = $("#clsName").value.trim();
-    const schoolId = $("#clsSchool")?.value || (me.schoolIds || [])[0];
+    const schoolId = $("#clsSchool")?.value || mySchools[0]?.id || (me.schoolIds || [])[0];
     if (!name) return toast("הזינו שם כיתה", "err");
     if (!schoolId) return toast("לא משויך בית ספר לחשבון. פנו למנהל", "err");
     try {
