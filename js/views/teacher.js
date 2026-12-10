@@ -1,8 +1,8 @@
 import {
   db, collection, query, where, list, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, logAction
-} from "../firebase.js";
-import { esc, $, $$, toast, errMsg, confirmBox, fmtDate } from "../ui.js";
-import { progressOf, pendingApprovals, dataOf, isUnits5 } from "../portfolio.js";
+} from "../firebase.js?v=20261210a";
+import { esc, $, $$, toast, errMsg, confirmBox, fmtDate } from "../ui.js?v=20261210a";
+import { progressOf, pendingApprovals, dataOf, isUnits5 } from "../portfolio.js?v=20261210a";
 
 export async function renderTeacher(view, session) {
   const me = session.profile;

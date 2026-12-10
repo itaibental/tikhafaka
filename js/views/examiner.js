@@ -1,6 +1,6 @@
-import { db, collection, query, where, list, getOne } from "../firebase.js";
-import { esc, $, $$ } from "../ui.js";
-import { progressOf, dataOf, isUnits5 } from "../portfolio.js";
+import { db, collection, query, where, list, getOne } from "../firebase.js?v=20261210a";
+import { esc, $, $$ } from "../ui.js?v=20261210a";
+import { progressOf, dataOf, isUnits5 } from "../portfolio.js?v=20261210a";
 
 export async function renderExaminer(view, session) {
   const me = session.profile;
