@@ -2,12 +2,13 @@
 // החליפו את הערכים בערכים מתוך Firebase Console:
 // Project settings → General → Your apps → Web app → SDK setup and configuration
 export const firebaseConfig = {
-  apiKey: "REPLACE_ME",
-  authDomain: "REPLACE_ME.firebaseapp.com",
-  projectId: "REPLACE_ME",
-  storageBucket: "REPLACE_ME.appspot.com",
-  messagingSenderId: "REPLACE_ME",
-  appId: "REPLACE_ME"
+  apiKey: "AIzaSyD2T8UggW6tQ9nQYsLU0ZOfLU1dKY9XzbE",
+  authDomain: "tikhafaka.firebaseapp.com",
+  projectId: "tikhafaka",
+  storageBucket: "tikhafaka.firebasestorage.app",
+  messagingSenderId: "577428437973",
+  appId: "1:577428437973:web:a081626748965636f91b5c",
+  measurementId: "G-7W5P1WSVB0"
 };
 
 // שם האפליקציה כפי שיוצג בכותרת
