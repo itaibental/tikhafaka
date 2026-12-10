@@ -1,12 +1,12 @@
 // ===== רינדור תיק ההפקה – משותף לתלמידים (עריכה) ולצוות החינוכי (צפייה) =====
 import {
   db, doc, updateDoc, setDoc, addDoc, deleteDoc, collection, serverTimestamp
-} from "./firebase.js?v=20261210e";
+} from "./firebase.js?v=20261210f";
 import {
   PARTS, SECTIONS, sectionsFor, COMPONENTS, EPISODE_FIELDS, SEGMENT_TYPES, INSERT_KINDS,
   defaultSegments, CARD_KINDS, USE_IN, GUIDE_POINTS, SUMMARY_GROUPS, MIN_HIGHLIGHTS, uid
-} from "./data.js?v=20261210e";
-import { esc, nl2br, $, $$, toast, debounce, errMsg, spotifyEmbed, confirmBox, fmtDate, tracked } from "./ui.js?v=20261210e";
+} from "./data.js?v=20261210f";
+import { esc, nl2br, $, $$, toast, debounce, errMsg, spotifyEmbed, confirmBox, fmtDate, tracked } from "./ui.js?v=20261210f";
 
 export const STATUS = {
   todo: { label: "טרם התחיל", cls: "st-todo" },
@@ -374,10 +374,11 @@ function researchSideHtml(n, ctx) {
   const cards = ctx.cards.filter(c => +c.episode === n);
   const hi = cards.filter(c => c.highlight);
   const rest = cards.filter(c => !c.highlight);
+  const epSegs = epDocOf(ctx, n).segments || [];
   const g = dataOf(ctx.project, "research");
   const guide = GUIDE_POINTS.map(p => g[`g${n}_${p.key}`] ? `<div class="gp"><b>${esc(p.label)}:</b> ${nl2br(g[`g${n}_${p.key}`])}</div>` : "").join("");
   const cardLi = c => `<li class="rcard ${c.highlight ? "hi" : ""}">
-      <div class="rc-top"><span class="chip">${esc(CARD_KINDS[c.kind] || "")}</span>${c.useIn ? `<span class="chip alt">${esc(c.useIn)}</span>` : ""}</div>
+      <div class="rc-top"><span class="chip">${esc(CARD_KINDS[c.kind] || "")}</span>${c.useIn ? `<span class="chip alt">${esc(c.useIn)}</span>` : ""}${placementsOf(c, epSegs).length ? `<span class="chip okc">✓ שובץ</span>` : ""}</div>
       <div>${nl2br(c.content)}</div>
       ${c.source ? `<div class="src">מקור: ${c.url ? linkify(c.url) : ""} ${esc(c.source)}</div>` : ""}
       ${ro ? "" : `<button type="button" class="btn sm ghost" data-insert="${esc(c.id)}">⬅ שילוב בחלק הנבחר</button>`}
@@ -465,15 +466,149 @@ export function researchTabs(ctx) {
   return [0, ...Array.from({ length: max }, (_, i) => i + 1)];
 }
 
-export function renderResearchHtml(ctx, ep) {
-  const ro = ctx.readOnly;
+// =========================================================
+// מפת שילוב בתסריט: איפה כל פרט מידע מהתחקיר משתלב בפרק
+// =========================================================
+/** לאילו סוגי חלקים בליין-אפ מתאים כל יעד שילוב */
+const USE_TO_SEG = {
+  "פתיח": ["opening", "jingle"],
+  "פתיח לשאלה": ["interview"],
+  "גוף הפרק": ["content", "discussion", "interview"],
+  "קטע מעבר": ["transition", "insert"],
+  "סגיר": ["closing"]
+};
+/** סדר הופעה בתסריט */
+const SCRIPT_ORDER = ["פתיח", "פתיח לשאלה", "גוף הפרק", "קטע מעבר", "סגיר"];
+const norm = t => String(t || "").replace(/\s+/g, " ").trim();
+
+/** מסמך הפרק (י"ב אם התחילו למלא אותו, אחרת י"א) */
+export function epDocOf(ctx, n) {
+  const a = ctx.episodes[`y12ep${n}`], b = ctx.episodes[`y11ep${n}`];
+  if (a && ((a.segments || []).some(s => s.text) || a.topic)) return a;
+  return b || a || {};
+}
+const segLabel = (s, i) => `${i + 1}. ${(SEGMENT_TYPES[s.type] || { label: s.type }).label}${s.title ? ` – ${s.title}` : ""}`;
+
+/** באילו חלקים בליין-אפ כבר מופיע הטקסט של הכרטיס */
+function placementsOf(card, segments) {
+  const key = norm(card.content).slice(0, 60);
+  if (key.length < 8) return [];
+  return segments.map((s, i) => norm(s.text).includes(key) ? segLabel(s, i) : null).filter(Boolean);
+}
+/** חלקים בליין-אפ שמתאימים ליעד השילוב של הכרטיס */
+function suggestedSegs(card, segments) {
+  const types = USE_TO_SEG[card.useIn] || [];
+  return segments.map((s, i) => types.includes(s.type) ? segLabel(s, i) : null).filter(Boolean);
+}
+
+/** הנתונים של מפת השילוב לפרק אחד */
+export function scriptMapData(ctx, n) {
+  const cards = ctx.cards.filter(c => +c.episode === n);
+  const segments = epDocOf(ctx, n).segments || [];
+  const items = cards.map(c => ({ c, placed: placementsOf(c, segments), suggest: suggestedSegs(c, segments) }));
+  const hi = items.filter(x => x.c.highlight);
+  return {
+    cards, segments, items, hi,
+    rest: items.filter(x => !x.c.highlight),
+    placedCount: hi.filter(x => x.placed.length).length,
+    noUse: hi.filter(x => !x.c.useIn),
+    missingSeg: SCRIPT_ORDER.filter(u => hi.some(x => x.c.useIn === u) && segments.length && !segments.some(s => (USE_TO_SEG[u] || []).includes(s.type)))
+  };
+}
+
+const kindCounts = cards => Object.entries(CARD_KINDS).map(([k, l]) => [l, cards.filter(c => c.kind === k).length]).filter(([, v]) => v);
+
+/** טבלת "איפה כל פריט משתלב" – לפי סדר התסריט */
+export function scriptMapHtml(ctx, n, opts = {}) {
+  const m = scriptMapData(ctx, n);
+  const epSid = n <= 2 && epDocOf(ctx, n) !== ctx.episodes[`y12ep${n}`] ? `y11ep${n}` : `y12ep${n}`;
+  const epHref = ctx.readOnly ? null : `#/s/${epSid}`;
+  const statusCell = x => x.placed.length
+    ? `<span class="pl ok">✓ שובץ ב: ${x.placed.map(esc).join(", ")}</span>`
+    : x.suggest.length ? `<span class="pl todo">⬅ לשבץ ב: ${x.suggest.map(esc).join(" / ")}</span>`
+    : x.c.useIn ? `<span class="pl warn">אין עדיין בליין-אפ חלק מסוג "${esc(x.c.useIn)}"</span>`
+    : `<span class="pl warn">לא נבחר היכן ישולב</span>`;
+  const row = (x, i) => `<tr><td class="num">${i + 1}</td>
+      <td>${nl2br(x.c.content)}${x.c.source ? `<div class="src">מקור: ${esc(x.c.source)}</div>` : ""}</td>
+      <td><span class="chip">${esc(CARD_KINDS[x.c.kind] || "")}</span></td><td>${statusCell(x)}</td></tr>`;
+  const groups = SCRIPT_ORDER.concat([""]).map(u => ({ u, list: m.hi.filter(x => (x.c.useIn || "") === u) })).filter(g => g.list.length);
+  let k = 0;
+  const table = groups.length ? `<div class="table-wrap"><table class="grid script-map">
+      <tr><th>#</th><th>פרט המידע</th><th>סוג</th><th>היכן משתלב בתסריט</th></tr>
+      ${groups.map(g => `<tr class="map-group"><td colspan="4">${g.u ? `🎬 ${esc(g.u)}` : "❓ ללא שיוך – בחרו היכן ישולב"} <span class="muted small">(${g.list.length})</span></td></tr>
+        ${g.list.map(x => row(x, k++)).join("")}`).join("")}</table></div>`
+    : `<p class="empty">עדיין לא סומנו ⭐ פרטי מידע לשילוב בפרק${ctx.readOnly ? "" : " – סמנו כוכב על כרטיסי המידע בתחקיר הפרק"}.</p>`;
+  const warns = [
+    m.hi.length < MIN_HIGHLIGHTS ? `סומנו ${m.hi.length} מתוך ${MIN_HIGHLIGHTS} פרטי מידע לפחות.` : "",
+    m.noUse.length ? `${m.noUse.length} פרטי מידע מסומנים בלי יעד שילוב (פתיח, סגיר, קטע מעבר...).` : "",
+    !m.segments.length && m.hi.length ? "עדיין לא נבנה ליין-אפ לפרק – אחרי שתבנו אותו, המערכת תציע לאיזה חלק לשבץ כל פריט." : "",
+    m.missingSeg.length ? `חסרים בליין-אפ חלקים מסוג: ${m.missingSeg.join(", ")}.` : ""
+  ].filter(Boolean);
+  return `<div class="script-map-box">
+    ${opts.noTitle ? "" : `<h3>🗺️ מפת שילוב בתסריט – פרק ${n}</h3>`}
+    <div class="map-stats">
+      <span><b>${m.cards.length}</b> כרטיסי מידע</span>
+      <span><b>${m.hi.length}</b>/${MIN_HIGHLIGHTS} ⭐ לשילוב</span>
+      <span><b>${m.placedCount}</b> כבר שובצו בליין-אפ</span>
+      <span><b>${m.hi.length - m.placedCount}</b> ממתינים לשיבוץ</span>
+    </div>
+    ${kindCounts(m.cards).length ? `<p class="small muted">נאסף: ${kindCounts(m.cards).map(([l, v]) => `${esc(l)} ${v}`).join(" · ")}</p>` : ""}
+    ${warns.length ? `<div class="notice warn small">${warns.map(esc).join("<br>")}</div>` : ""}
+    ${table}
+    ${m.rest.length && !opts.hideRest ? `<details><summary>עוד ${m.rest.length} כרטיסי מידע שנאספו ולא סומנו ⭐ (אפשר לסמן כדי לשלב בפרק)</summary>
+      ${SUMMARY_GROUPS.map(g => { const l = m.rest.filter(x => g.kinds.includes(x.c.kind)); return l.length ? `<h4>${esc(g.title)}</h4><ul>${l.map(x => `<li>${nl2br(x.c.content)}${x.c.useIn ? ` <span class="chip alt">${esc(x.c.useIn)}</span>` : ""}</li>`).join("")}</ul>` : ""; }).join("")}</details>` : ""}
+    ${epHref && !opts.noLinks ? `<div class="row no-print"><a class="btn ghost sm" href="${epHref}">🎙 לליין-אפ של פרק ${n}</a><a class="btn ghost sm" href="${ctx.summaryBase}/${n}">📄 דף סיכום להדפסה</a></div>` : ""}
+  </div>`;
+}
+
+/** סיכום כולל של כל מה שנאסף בכל התחקירים */
+function researchOverviewHtml(ctx) {
+  const eps = researchTabs(ctx).filter(n => n > 0);
+  const general = ctx.cards.filter(c => +c.episode === 0);
+  const all = ctx.cards;
   const d = dataOf(ctx.project, "research");
-  const cards = ctx.cards.filter(c => +c.episode === ep).sort((a, b) => (b.highlight ? 1 : 0) - (a.highlight ? 1 : 0));
-  const hi = cards.filter(c => c.highlight).length;
-  const tabs = researchTabs(ctx).map(n => {
+  const rows = eps.map(n => {
+    const m = scriptMapData(ctx, n);
+    return { n, m, topic: epDocOf(ctx, n).spotifyName || epDocOf(ctx, n).topic || "" };
+  });
+  return `
+    <div class="intro">כאן מרוכז כל המידע שאספתם לאורך התחקירים, ולכל פרט מידע שסומן ⭐ – היכן הוא משתלב בתסריט של הפרק. המערכת מזהה פריט כ"שובץ" כשהטקסט שלו מופיע באחד מחלקי הליין-אפ (למשל אחרי לחיצה על "שילוב").</div>
+    <div class="stats">
+      <div class="stat"><b>${all.length}</b><span>כרטיסי מידע בסך הכול</span></div>
+      <div class="stat"><b>${rows.reduce((a, r) => a + r.m.hi.length, 0)}</b><span>⭐ פרטי מידע לשילוב</span></div>
+      <div class="stat"><b>${rows.reduce((a, r) => a + r.m.placedCount, 0)}</b><span>שובצו בתסריט</span></div>
+      <div class="stat"><b>${new Set(all.map(c => c.url || c.source).filter(Boolean)).size}</b><span>מקורות</span></div>
+    </div>
+    <div class="table-wrap"><table class="grid">
+      <tr><th>פרק</th><th>נושא</th><th>כרטיסים</th><th>⭐</th><th>שובצו</th><th>ממתינים</th><th></th></tr>
+      ${rows.map(r => `<tr><td><b>פרק ${r.n}</b></td><td class="small">${esc(String(r.topic).slice(0, 70))}</td><td>${r.m.cards.length}</td>
+        <td><span class="${r.m.hi.length >= MIN_HIGHLIGHTS ? "ok-txt" : "warn-txt"}">${r.m.hi.length}/${MIN_HIGHLIGHTS}</span></td>
+        <td>${r.m.placedCount}</td><td>${r.m.hi.length - r.m.placedCount}</td>
+        <td><a class="btn ghost sm" href="${ctx.base}/${r.n}">לתחקיר</a></td></tr>`).join("")}
+    </table></div>
+    ${rows.map(r => `<details class="block" ${r.m.hi.length ? "open" : ""}><summary><b>פרק ${r.n}</b>${r.topic ? ` – ${esc(String(r.topic).slice(0, 60))}` : ""} <span class="muted small">(${r.m.placedCount}/${r.m.hi.length} שובצו)</span></summary>
+      ${scriptMapHtml(ctx, r.n, { noTitle: true })}</details>`).join("")}
+    <details class="block"><summary><b>תחקיר כללי ראשוני</b> <span class="muted small">(${general.length} כרטיסים)</span></summary>
+      ${d.text0 ? `<p>${nl2br(d.text0)}</p>` : ""}
+      ${SUMMARY_GROUPS.map(g => { const l = general.filter(c => g.kinds.includes(c.kind)); return l.length ? `<h4>${esc(g.title)}</h4><ul>${l.map(c => `<li>${nl2br(c.content)}${c.source ? ` <span class="src">(${esc(c.source)})</span>` : ""}</li>`).join("")}</ul>` : ""; }).join("") || (d.text0 ? "" : `<p class="empty">אין עדיין מידע.</p>`)}
+      <p class="muted small">את המידע מהתחקיר הכללי אפשר להעתיק לכרטיס בתחקיר של פרק מסוים ולסמן אותו ⭐ כדי לשלב אותו בפרק.</p>
+    </details>`;
+}
+
+function researchTabsHtml(ctx, ep) {
+  return `<a class="tab tab-map ${ep === -1 ? "active" : ""}" href="${ctx.base}/-1">🗺️ סיכום כולל ומפת שילוב</a>` + researchTabs(ctx).map(n => {
     const cnt = ctx.cards.filter(c => +c.episode === n).length;
     return `<a class="tab ${n === ep ? "active" : ""}" href="${ctx.base}/${n}">${n === 0 ? "תחקיר כללי ראשוני" : `תחקיר פרק ${n}`} <span class="cnt">${cnt}</span></a>`;
   }).join("");
+}
+
+export function renderResearchHtml(ctx, ep) {
+  const ro = ctx.readOnly;
+  if (ep === -1) return `<div class="tabs scroll">${researchTabsHtml(ctx, ep)}</div>${researchOverviewHtml(ctx)}`;
+  const d = dataOf(ctx.project, "research");
+  const cards = ctx.cards.filter(c => +c.episode === ep).sort((a, b) => (b.highlight ? 1 : 0) - (a.highlight ? 1 : 0));
+  const hi = cards.filter(c => c.highlight).length;
+  const tabs = researchTabsHtml(ctx, ep);
 
   return `
     <div class="intro">כתבו במסך זה את התחקירים לפרוייקט ולפרקים השונים. ${ep > 0 ? `לאחר כתיבת התחקיר סמנו ⭐ לפחות ${MIN_HIGHLIGHTS} פרטי מידע שיופיעו כקטעי קישור בתוך הפרק המוקלט – בפתיחים ובסגירים, בקטעי מעבר ובפתיח לשאלות.` : "התחקיר הכללי ילווה הן את הפרוייקטון והן את פרוייקט הגמר."}</div>
@@ -481,7 +616,8 @@ export function renderResearchHtml(ctx, ep) {
 
     ${ep > 0 ? `<div class="row between">
       <div class="hl-count ${hi >= MIN_HIGHLIGHTS ? "ok" : ""}">⭐ ${hi}/${MIN_HIGHLIGHTS} פרטי מידע מסומנים</div>
-      <a class="btn ghost sm" href="${ctx.summaryBase}/${ep}">📄 סיכום התחקיר לפי נקודות מנחות</a></div>` : ""}
+      <span class="row"><a class="btn ghost sm" href="#scriptMap" onclick="event.preventDefault();document.getElementById('scriptMap').scrollIntoView({behavior:'smooth'})">🗺️ מפת שילוב בתסריט</a>
+      <a class="btn ghost sm" href="${ctx.summaryBase}/${ep}">📄 סיכום התחקיר לפי נקודות מנחות</a></span></div>` : ""}
 
     <div class="block">
       <h3>${ep === 0 ? "תחקיר כללי ראשוני" : `תחקיר פרק ${ep}`} – טקסט חופשי</h3>
@@ -508,7 +644,8 @@ export function renderResearchHtml(ctx, ep) {
         </div>
       </form>`}
       <ul class="rcards big">${cards.map(c => cardHtml(c, ro, ep)).join("") || `<li class="empty">אין עדיין כרטיסי מידע.</li>`}</ul>
-    </div>`;
+    </div>
+    ${ep > 0 ? `<div class="block" id="scriptMap">${scriptMapHtml(ctx, ep)}</div>` : ""}`;
 }
 
 function cardHtml(c, ro, ep) {
@@ -598,8 +735,6 @@ export function summaryHtml(ctx, n) {
   const projectName = dataOf(p, "main").projectName || "";
   const sources = [...new Map(cards.filter(c => c.source || c.url).map(c => [(c.url || c.source), c])).values()];
 
-  const byUse = {};
-  hi.forEach(c => { const k = c.useIn || "ללא שיוך"; (byUse[k] = byUse[k] || []).push(c); });
 
   return `<article class="summary-page">
     <header>
@@ -611,10 +746,8 @@ export function summaryHtml(ctx, n) {
     <section><h2>נקודות מנחות</h2>
       ${GUIDE_POINTS.map(g => `<div class="gp"><b>${esc(g.label)}:</b> ${d[`g${n}_${g.key}`] ? nl2br(d[`g${n}_${g.key}`]) : `<span class="empty">לא מולא</span>`}</div>`).join("")}
     </section>
-    <section><h2>⭐ פרטי מידע לשילוב בפרק (${hi.length}/${MIN_HIGHLIGHTS})</h2>
-      ${Object.keys(byUse).length ? USE_IN.concat(["ללא שיוך"]).filter(u => byUse[u]).map(u => `
-        <h3>${esc(u)}</h3><ol>${byUse[u].map(c => `<li>${nl2br(c.content)}${c.source ? ` <span class="src">(${esc(c.source)})</span>` : ""}</li>`).join("")}</ol>`).join("")
-        : `<p class="empty">לא סומנו פרטי מידע.</p>`}
+    <section><h2>🗺️ איפה כל פרט מידע משתלב בתסריט</h2>
+      ${scriptMapHtml(ctx, n, { noTitle: true, hideRest: true, noLinks: true })}
     </section>
     <section><h2>כל המידע לפי נושאים</h2>
       ${SUMMARY_GROUPS.map(g => {

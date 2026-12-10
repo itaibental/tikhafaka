@@ -355,3 +355,25 @@ iframe.spotify { width: 100%; border-radius: 12px; margin-top: .5rem; }
 .row.add-seg select { flex: 1 1 160px; width: auto; }
 .row { min-width: 0; }
 @media (max-width: 600px) { .row:not(.no-wrap) { flex-wrap: wrap; } }
+
+/* מפת שילוב בתסריט */
+.script-map-box h3 { margin-top: 0; }
+.map-stats { display: flex; flex-wrap: wrap; gap: .5rem; margin: .4rem 0; }
+.map-stats span { background: var(--brand-soft); color: var(--brand); border-radius: 99px; padding: .2rem .8rem; font-size: .9rem; }
+table.script-map tr.map-group td { background: #eef3fd; font-weight: 800; color: #1e4fa3; }
+table.script-map td:nth-child(2) { min-width: 220px; }
+.pl { display: inline-block; font-size: .88rem; font-weight: 700; border-radius: 8px; padding: .15rem .5rem; }
+.pl.ok { background: var(--ok-soft); color: var(--ok); }
+.pl.todo { background: #e9f1ff; color: #1e6fd9; }
+.pl.warn { background: var(--warn-soft); color: var(--warn); }
+.chip.okc { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.tab.tab-map { color: #1e4fa3; }
+.ok-txt { color: var(--ok); font-weight: 700; } .warn-txt { color: var(--warn); font-weight: 700; }
+details.block > summary { cursor: pointer; padding: .3rem 0; }
+@media (max-width: 600px) {
+  table.script-map, table.script-map tbody, table.script-map tr, table.script-map td { display: block; width: 100%; }
+  table.script-map tr:first-child { display: none; }
+  table.script-map tr { border-bottom: 1px solid var(--line); padding: .4rem 0; }
+  table.script-map td { border: 0; padding: .15rem .3rem; min-width: 0 !important; }
+  table.script-map td.num { display: none; }
+}
