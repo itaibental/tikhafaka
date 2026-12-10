@@ -1,12 +1,12 @@
 // ===== רינדור תיק ההפקה – משותף לתלמידים (עריכה) ולצוות החינוכי (צפייה) =====
 import {
   db, doc, updateDoc, setDoc, addDoc, deleteDoc, collection, serverTimestamp
-} from "./firebase.js?v=20261210d";
+} from "./firebase.js?v=20261210e";
 import {
   PARTS, SECTIONS, sectionsFor, COMPONENTS, EPISODE_FIELDS, SEGMENT_TYPES, INSERT_KINDS,
   defaultSegments, CARD_KINDS, USE_IN, GUIDE_POINTS, SUMMARY_GROUPS, MIN_HIGHLIGHTS, uid
-} from "./data.js?v=20261210d";
-import { esc, nl2br, $, $$, toast, debounce, errMsg, spotifyEmbed, confirmBox, fmtDate, tracked } from "./ui.js?v=20261210d";
+} from "./data.js?v=20261210e";
+import { esc, nl2br, $, $$, toast, debounce, errMsg, spotifyEmbed, confirmBox, fmtDate, tracked } from "./ui.js?v=20261210e";
 
 export const STATUS = {
   todo: { label: "טרם התחיל", cls: "st-todo" },

@@ -1,11 +1,11 @@
 import {
   auth, db, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail,
   doc, collection, query, where, orderBy, writeBatch, setDoc, serverTimestamp, list, getOne, logAction
-} from "../firebase.js?v=20261210d";
-import { TEAM_EMAIL_DOMAIN, APP_NAME, ADMIN_EMAIL } from "../config.js?v=20261210d";
-import { esc, $, toast, errMsg } from "../ui.js?v=20261210d";
-import { session, refreshSession } from "../app.js?v=20261210d";
-import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261210d";
+} from "../firebase.js?v=20261210e";
+import { TEAM_EMAIL_DOMAIN, APP_NAME, ADMIN_EMAIL } from "../config.js?v=20261210e";
+import { esc, $, toast, errMsg } from "../ui.js?v=20261210e";
+import { session, refreshSession } from "../app.js?v=20261210e";
+import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261210e";
 
 let schoolsCache = null;
 async function loadSchools() {
@@ -56,8 +56,18 @@ async function studentsPane() {
 
 async function teamStep(schoolId) {
   const step = $("#sStep");
-  const teams = await list(query(collection(db, "teamDirectory"), where("schoolId", "==", schoolId)));
-  teams.sort((a, b) => a.displayName.localeCompare(b.displayName, "he"));
+  step.innerHTML = `<p class="muted">טוען את הצוותים של בית הספר...</p>`;
+  let teams;
+  try {
+    teams = await list(query(collection(db, "teamDirectory"), where("schoolId", "==", schoolId)));
+  } catch (e) {
+    console.error(e);
+    // גם אם רשימת הצוותים לא נטענה – אפשר ליצור צוות חדש
+    teams = [];
+    toast("לא ניתן לטעון את רשימת הצוותים: " + errMsg(e), "err");
+  }
+  teams = teams.filter(t => t.authEmail);
+  teams.sort((a, b) => String(a.displayName || "").localeCompare(String(b.displayName || ""), "he"));
   step.innerHTML = `
     <div class="tabs small">
       <button class="tab ${teams.length ? "active" : ""}" data-m="login" ${teams.length ? "" : "disabled"}>כניסה לצוות קיים</button>

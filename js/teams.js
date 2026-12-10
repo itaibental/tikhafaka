@@ -1,5 +1,5 @@
 // ===== יצירת צוות תלמידים – משותף להרשמה עצמית ולהוספה על ידי המורה =====
-import { doc, serverTimestamp, createTeamAccount } from "./firebase.js?v=20261210d";
+import { doc, serverTimestamp, createTeamAccount } from "./firebase.js?v=20261210e";
 
 export const isFullName = s => String(s || "").trim().split(/\s+/).filter(w => w.length > 1).length >= 2;
 export const cleanName = s => String(s || "").trim().replace(/\s+/g, " ");
