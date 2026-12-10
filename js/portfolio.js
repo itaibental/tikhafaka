@@ -1,0 +1,709 @@
+// ===== רינדור תיק ההפקה – משותף לתלמידים (עריכה) ולצוות החינוכי (צפייה) =====
+import {
+  db, doc, updateDoc, setDoc, addDoc, deleteDoc, collection, serverTimestamp
+} from "./firebase.js";
+import {
+  PARTS, SECTIONS, sectionsFor, COMPONENTS, EPISODE_FIELDS, SEGMENT_TYPES, INSERT_KINDS,
+  defaultSegments, CARD_KINDS, USE_IN, GUIDE_POINTS, SUMMARY_GROUPS, MIN_HIGHLIGHTS, uid
+} from "./data.js";
+import { esc, nl2br, $, $$, toast, debounce, errMsg, spotifyEmbed, confirmBox, fmtDate, tracked } from "./ui.js";
+
+export const STATUS = {
+  todo: { label: "טרם התחיל", cls: "st-todo" },
+  progress: { label: "בעבודה", cls: "st-progress" },
+  done: { label: "הושלם", cls: "st-done" },
+  submitted: { label: "הוגש לאישור", cls: "st-submitted" },
+  approved: { label: "אושר", cls: "st-approved" },
+  returned: { label: "הוחזר לתיקון", cls: "st-returned" }
+};
+
+/** היקף הבחינה נקבע על ידי המורה (שדה units בפרויקט: 3 או 5) */
+export const isUnits5 = p => Number(p?.units) === 5;
+export const unitsLabel = p => p?.units ? `${p.units} יח"ל` : "היקף טרם נקבע";
+export const stageOf = (p, sid) => (p.stages && p.stages[sid]) || {};
+export const dataOf = (p, sid) => stageOf(p, sid).data || {};
+export const statusOf = (p, sid) => stageOf(p, sid).status || "todo";
+
+export function statusBadge(st) {
+  const s = STATUS[st] || STATUS.todo;
+  return `<span class="status ${s.cls}">${s.label}</span>`;
+}
+
+export function progressOf(p) {
+  const secs = sectionsFor(isUnits5(p)).filter(s => !s.noStatus && !s.optional);
+  const done = secs.filter(s => ["done", "approved"].includes(statusOf(p, s.id))).length;
+  return { done, total: secs.length, pct: secs.length ? Math.round(done * 100 / secs.length) : 0 };
+}
+
+export function partProgress(p, partId) {
+  const secs = sectionsFor(isUnits5(p)).filter(s => s.part === partId && !s.noStatus && !s.optional);
+  const done = secs.filter(s => ["done", "approved"].includes(statusOf(p, s.id))).length;
+  return { done, total: secs.length };
+}
+
+export function pendingApprovals(p) {
+  return SECTIONS.filter(s => statusOf(p, s.id) === "submitted");
+}
+
+// =========================================================
+// שמירה
+// =========================================================
+/** מתזמן כתיבה מאוחדת לשרת, עם מחוון שמירה וניסיון חוזר בשגיאה */
+function batchWriter(write, onChange) {
+  let pending = {}, deferred = null, timer = null;
+  const run = async () => {
+    timer = null;
+    const upd = pending, d = deferred;
+    pending = {}; deferred = null;
+    try { await write(upd); d.resolve(); }
+    catch (e) {
+      pending = { ...upd, ...pending }; // שומרים את השינויים לניסיון חוזר
+      d.reject(e);
+      toast("השמירה נכשלה: " + errMsg(e), "err");
+    }
+  };
+  const schedule = () => {
+    if (!deferred) {
+      let res, rej;
+      const pr = new Promise((a, b) => { res = a; rej = b; });
+      deferred = { resolve: res, reject: rej };
+      tracked(pr, () => { add({}); }).catch(() => {});
+    }
+    clearTimeout(timer);
+    timer = setTimeout(run, 600);
+  };
+  const add = upd => { Object.assign(pending, upd); schedule(); onChange && onChange(); };
+  return add;
+}
+
+export function makeSaver(ctx) {
+  const projRef = doc(db, "projects", ctx.project.teamUid);
+  const writeProject = batchWriter(upd => updateDoc(projRef, { ...upd, updatedAt: serverTimestamp() }), () => ctx.onChange && ctx.onChange());
+  const epWriters = {};
+
+  const markProgress = (sid, upd) => {
+    ctx.project.stages = ctx.project.stages || {};
+    const st = ctx.project.stages[sid] = ctx.project.stages[sid] || {};
+    if (!st.status || st.status === "todo") { st.status = "progress"; upd[`stages.${sid}.status`] = "progress"; }
+    return st;
+  };
+
+  return {
+    /** שמירת ערך בשדה של סעיף */
+    field(sid, key, value) {
+      const upd = { [`stages.${sid}.data.${key}`]: value };
+      const st = markProgress(sid, upd);
+      st.data = st.data || {};
+      st.data[key] = value;
+      writeProject(upd);
+    },
+    async status(sid, status, extra = {}) {
+      ctx.project.stages = ctx.project.stages || {};
+      const st = ctx.project.stages[sid] = ctx.project.stages[sid] || {};
+      const upd = { [`stages.${sid}.status`]: status, [`stages.${sid}.statusAt`]: serverTimestamp(), updatedAt: serverTimestamp() };
+      Object.entries(extra).forEach(([k, v]) => { upd[`stages.${sid}.${k}`] = v; });
+      await tracked(updateDoc(projRef, upd));
+      st.status = status;
+      Object.assign(st, extra);
+      ctx.onChange && ctx.onChange();
+    },
+    /** שמירת שדות בעמוד פרק */
+    episode(sid, key, value) {
+      ctx.episodes[sid] = ctx.episodes[sid] || {};
+      ctx.episodes[sid][key] = value;
+      if (!epWriters[sid]) epWriters[sid] = batchWriter(
+        upd => setDoc(doc(db, "projects", ctx.project.teamUid, "episodes", sid), { ...upd, updatedAt: serverTimestamp() }, { merge: true }),
+        () => ctx.onChange && ctx.onChange());
+      epWriters[sid]({ [key]: value });
+      const upd = {};
+      markProgress(sid, upd);
+      if (Object.keys(upd).length) writeProject(upd);
+    }
+  };
+}
+
+// =========================================================
+// רכיבי שדות
+// =========================================================
+function fieldHtml(f, value, ro, dataAttr) {
+  const v = value ?? "";
+  const label = `${esc(f.label)}${f.added ? ` <span class="tag-added" title="שאלה מנחה שנוספה">+</span>` : ""}`;
+  const help = f.help ? `<div class="help">${esc(f.help)}</div>` : "";
+  const guide = f.guide ? `<details class="guide"><summary>שאלות מנחות</summary><p>${esc(f.guide)}</p></details>` : "";
+  if (ro) {
+    let shown;
+    if (!v) shown = `<span class="empty">לא מולא</span>`;
+    else if (f.type === "url") shown = linkify(v);
+    else shown = linkifyText(v);
+    return `<div class="field ro"><div class="lbl">${label}</div>${help}<div class="ro-value">${shown}</div></div>`;
+  }
+  let input;
+  if (f.type === "textarea") input = `<textarea ${dataAttr} rows="${f.rows || 4}" placeholder="${esc(f.placeholder || "")}">${esc(v)}</textarea>`;
+  else if (f.type === "select") input = `<select ${dataAttr}><option value="">בחרו...</option>${f.options.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  else input = `<input ${dataAttr} type="${f.type === "url" ? "url" : "text"}" dir="${f.type === "url" ? "ltr" : "auto"}" value="${esc(v)}" placeholder="${esc(f.placeholder || "")}">`;
+  return `<label class="field"><span class="lbl">${label}</span>${help}${guide}${input}</label>`;
+}
+
+function linkify(url) {
+  const safe = /^https?:\/\//i.test(url) ? url : "";
+  return safe ? `<a href="${esc(safe)}" target="_blank" rel="noopener" dir="ltr">${esc(url)}</a>` : esc(url);
+}
+function linkifyText(t) {
+  return nl2br(t).replace(/(https?:\/\/[^\s<]+)/g, m => `<a href="${m}" target="_blank" rel="noopener" dir="ltr">${m}</a>`);
+}
+
+// =========================================================
+// סעיף רגיל
+// =========================================================
+export function renderSectionHtml(sec, ctx) {
+  const p = ctx.project, ro = ctx.readOnly, d = dataOf(p, sec.id), u5 = isUnits5(p);
+  let html = "";
+  if (sec.intro) html += `<div class="intro">${esc(sec.intro)}</div>`;
+  for (const b of sec.blocks || []) {
+    switch (b.kind) {
+      case "info": html += `<div class="info-box">${b.html}</div>`; break;
+      case "fields": {
+        const fields = b.fields.filter(f => !f.only5 || u5);
+        let lastGroup = null;
+        html += `<div class="block">${b.title ? `<h3>${esc(b.title)}</h3>` : ""}${b.help ? `<p class="help">${esc(b.help)}</p>` : ""}`;
+        for (const f of fields) {
+          if (f.group && f.group !== lastGroup) { html += `<h4>${esc(f.group)}</h4>`; lastGroup = f.group; }
+          html += fieldHtml(f, d[f.key], ro, `data-k="${esc(f.key)}"`);
+        }
+        html += `</div>`;
+        break;
+      }
+      case "repeat":
+        for (let i = 1; i <= b.times; i++) {
+          let lastGroup = null;
+          html += `<div class="block"><h3>${esc(b.title)} ${i}</h3>`;
+          for (const f of b.fields) {
+            if (f.group && f.group !== lastGroup) { html += `<h4>${esc(f.group)}</h4>`; lastGroup = f.group; }
+            const key = `${b.keyPrefix}${i}_${f.key}`;
+            html += fieldHtml(f, d[key], ro, `data-k="${esc(key)}"`);
+          }
+          html += `</div>`;
+        }
+        break;
+      case "table": html += tableHtml(b, d[b.key], ro); break;
+      case "perStudent": {
+        const members = p.members || [];
+        members.forEach((name, i) => {
+          html += `<div class="block"><h3>שם התלמיד/ה: ${esc(name)}</h3>`;
+          for (const f of b.fields) html += fieldHtml(f, d[`${i}_${f.key}`], ro, `data-k="${i}_${esc(f.key)}"`);
+          html += `</div>`;
+        });
+        break;
+      }
+      case "members": {
+        const members = p.members || [];
+        html += `<div class="block"><h3>שמות חברי הקבוצה</h3>
+          <p class="muted small">בית הספר: <b>${esc(p.schoolName || "")}</b> · כיתה: <b>${esc(p.className || "")}</b> · המורה המלווה: <b>${esc(p.teacherName || "")}</b> · היקף הבחינה: <b>${esc(unitsLabel(p))}</b> <span class="muted">(נקבע על ידי המורה)</span></p>
+          <div class="members">${members.map((m, i) => {
+            const photo = d[`photo${i}`] || "";
+            const img = /^https?:\/\//.test(photo) ? `<img src="${esc(photo)}" alt="" onerror="this.style.display='none'">` : `<div class="ph">👤</div>`;
+            return `<div class="member">${img}<b>${esc(m)}</b>
+              ${ro ? "" : `<input data-k="photo${i}" dir="ltr" placeholder="קישור לתמונה (לא חובה)" value="${esc(photo)}">`}</div>`;
+          }).join("")}</div></div>`;
+        break;
+      }
+      case "selfcheck":
+        b.groups.forEach((g, gi) => {
+          html += `<div class="block"><h3>${esc(g.title)}</h3><div class="selfcheck">`;
+          g.items.forEach((q, qi) => {
+            const key = `g${gi}_${qi}`, v = d[key] || "";
+            html += `<div class="sc-row"><div class="sc-q">${esc(q)}</div><div class="sc-a">
+              ${["כן", "חלקית", "לא"].map(o => ro
+                ? (v === o ? `<span class="chip on">${o}</span>` : "")
+                : `<button type="button" class="chip ${v === o ? "on" : ""}" data-sc="${key}" data-v="${o}">${o}</button>`).join("")}
+              ${ro && !v ? `<span class="empty">—</span>` : ""}
+            </div></div>`;
+          });
+          html += `</div></div>`;
+        });
+        break;
+      case "researchLink":
+        html += ro ? "" : `<a class="btn ghost" href="#/s/research/${b.ep}">📚 ${esc(b.label)}</a>`;
+        break;
+      case "components":
+        html += `<div class="components">${COMPONENTS.map(c => `<div class="comp"><h4>${esc(c.label)}</h4><p>${esc(c.desc)}</p></div>`).join("")}</div>`;
+        break;
+    }
+  }
+  return html;
+}
+
+function tableHtml(b, rows, ro) {
+  rows = Array.isArray(rows) ? rows.slice() : [];
+  if (ro) rows = rows.filter(r => Object.values(r || {}).some(v => String(v).trim()));
+  const min = ro ? 0 : (b.minRows || 1);
+  while (rows.length < min) rows.push({});
+  const head = `<tr>${b.numbered ? "<th>#</th>" : ""}${b.cols.map(c => `<th>${esc(c)}</th>`).join("")}${ro ? "" : "<th></th>"}</tr>`;
+  const body = rows.map((r, ri) => `<tr>${b.numbered ? `<td class="num">${ri + 1}</td>` : ""}${b.cols.map((c, ci) => ro
+    ? `<td>${nl2br(r["c" + ci] || "")}</td>`
+    : `<td><textarea rows="2" data-t="${esc(b.key)}" data-r="${ri}" data-c="${ci}">${esc(r["c" + ci] || "")}</textarea></td>`).join("")}
+    ${ro ? "" : `<td><button type="button" class="icon-btn" data-tdel="${esc(b.key)}" data-r="${ri}" title="מחיקת שורה">🗑</button></td>`}</tr>`).join("");
+  return `<div class="block"><h3>${esc(b.title)}</h3>${b.help ? `<p class="help">${esc(b.help)}</p>` : ""}
+    <div class="table-wrap"><table class="grid">${head}${body || `<tr><td colspan="${b.cols.length + 1}" class="empty">לא מולא</td></tr>`}</table></div>
+    ${ro ? "" : `<button type="button" class="btn ghost sm" data-tadd="${esc(b.key)}">+ הוספת שורה</button>`}</div>`;
+}
+
+/** חיבור אירועי עריכה לסעיף רגיל */
+export function bindSection(root, sec, ctx, saver, rerender) {
+  $$("[data-k]", root).forEach(el => {
+    const ev = el.tagName === "SELECT" ? "change" : "input";
+    el.addEventListener(ev, () => saver.field(sec.id, el.dataset.k, el.value));
+  });
+  // טבלאות
+  const readTable = key => {
+    const rows = [];
+    $$(`[data-t="${key}"]`, root).forEach(el => {
+      const r = +el.dataset.r; rows[r] = rows[r] || {};
+      rows[r]["c" + el.dataset.c] = el.value;
+    });
+    return rows.map(r => r || {});
+  };
+  $$("[data-t]", root).forEach(el => el.addEventListener("input", () => saver.field(sec.id, el.dataset.t, readTable(el.dataset.t))));
+  $$("[data-tadd]", root).forEach(b => b.onclick = () => {
+    const rows = readTable(b.dataset.tadd); rows.push({});
+    saver.field(sec.id, b.dataset.tadd, rows); rerender();
+  });
+  $$("[data-tdel]", root).forEach(b => b.onclick = () => {
+    const rows = readTable(b.dataset.tdel); rows.splice(+b.dataset.r, 1);
+    saver.field(sec.id, b.dataset.tdel, rows); rerender();
+  });
+  // בדיקה עצמית
+  $$("[data-sc]", root).forEach(b => b.onclick = () => {
+    $$(`[data-sc="${b.dataset.sc}"]`, root).forEach(x => x.classList.toggle("on", x === b));
+    saver.field(sec.id, b.dataset.sc, b.dataset.v);
+  });
+}
+
+// =========================================================
+// עמוד פרק
+// =========================================================
+export function parseDuration(s) {
+  const m = String(s || "").trim().match(/^(\d+)(?::(\d{1,2}))?$/);
+  if (!m) return 0;
+  return m[2] !== undefined ? (+m[1]) * 60 + (+m[2]) : (+m[1]) * 60;
+}
+export function fmtDuration(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export function renderEpisodeHtml(sec, ctx) {
+  const ro = ctx.readOnly;
+  if (!ro) {
+    ctx.episodes[sec.id] = ctx.episodes[sec.id] || {};
+    if (!ctx.episodes[sec.id].segments) ctx.episodes[sec.id].segments = defaultSegments();
+  }
+  const ep = ctx.episodes[sec.id] || {};
+  const segments = ep.segments || [];
+  const n = sec.episode;
+  const embed = spotifyEmbed(ep.link);
+  const total = segments.reduce((a, s) => a + parseDuration(s.duration), 0);
+
+  return `
+    ${sec.note ? `<div class="notice">${esc(sec.note)}</div>` : ""}
+    <div class="intro">לפני שתתחילו למלא את העמוד עליכם לבצע תחקיר לפרק – איספו כמה שיותר מידע רלוונטי לביסוס התוכן של הפרק
+      ${ro ? "" : `<a href="#/s/research/${n}">במסמך ריכוז התחקירים (תחקיר פרק ${n})</a>`}.</div>
+    <div class="episode-layout ${ro ? "ro" : ""}">
+      <div class="ep-main">
+        <div class="block"><h3>מידע כללי</h3>
+          ${EPISODE_FIELDS.map(f => fieldHtml(f, ep[f.key], ro, `data-ek="${f.key}"`)).join("")}
+          ${embed ? `<iframe class="spotify" src="${esc(embed)}" height="152" frameborder="0" allow="encrypted-media" loading="lazy"></iframe>` : ""}
+        </div>
+
+        <div class="block">
+          <h3>המסמכים הנלווים להפקת הפרק</h3>
+          <p class="help">ליין-אפ לפרק, טקסטים לפתיחים, לסגירים ולקטעי המעבר ושאלות למרואיינים – מסודרים לפי מבנה הפרק.</p>
+          <div class="row between"><h4>ליין-אפ הפרק</h4><span class="muted">משך כולל משוער: <b id="totalDur">${fmtDuration(total)}</b></span></div>
+          <div id="segments">${segments.map((s, i) => segmentHtml(s, i, segments.length, ro)).join("") || `<p class="empty">לא מולא</p>`}</div>
+          ${ro ? "" : `<div class="row add-seg">
+            <select id="newSegType">${Object.entries(SEGMENT_TYPES).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join("")}</select>
+            <button type="button" class="btn ghost sm" id="addSeg">+ הוספת חלק לליין-אפ</button></div>`}
+        </div>
+
+        <div class="block">
+          ${fieldHtml({ label: "מסמכים וטקסטים נוספים", help: "כל טקסט נלווה נוסף: שאלות גיבוי, הערות למרואיין, תיאום הקלטה וכו'. סדרו את הטקסטים כך שיופיעו בצורה ברורה ומסודרת עם כותרות.", type: "textarea", rows: 6 }, ep.extra, ro, `data-ek="extra"`)}
+        </div>
+
+        <div class="block"><h3>מצב הפקה</h3>
+          <div class="checks">
+            ${[["recorded", "הפרק הוקלט"], ["edited", "הפרק נערך"], ["published", "הפרק עלה לספוטיפיי"]].map(([k, l]) =>
+              `<label class="check"><input type="checkbox" data-eb="${k}" ${ep[k] ? "checked" : ""} ${ro ? "disabled" : ""}> ${l}</label>`).join("")}
+          </div>
+        </div>
+      </div>
+      <aside class="ep-side">
+        ${researchSideHtml(n, ctx)}
+      </aside>
+    </div>`;
+}
+
+function segmentHtml(s, i, count, ro) {
+  const t = SEGMENT_TYPES[s.type] || { label: s.type, hint: "" };
+  if (ro) return `<div class="segment ro seg-${esc(s.type)}">
+      <div class="seg-head"><span class="seg-num">${i + 1}</span><b>${esc(t.label)}</b>${s.title ? ` – ${esc(s.title)}` : ""}
+        ${s.insertKind ? `<span class="chip">${esc(s.insertKind)}</span>` : ""}${s.duration ? `<span class="muted">⏱ ${esc(s.duration)}</span>` : ""}</div>
+      <div class="seg-text">${s.text ? nl2br(s.text) : `<span class="empty">ללא טקסט</span>`}</div>
+      ${s.notes ? `<div class="seg-notes">📝 ${nl2br(s.notes)}</div>` : ""}</div>`;
+  return `<div class="segment seg-${esc(s.type)}" data-seg="${esc(s.id)}">
+    <div class="seg-head">
+      <span class="seg-num">${i + 1}</span>
+      <select data-sf="type">${Object.entries(SEGMENT_TYPES).map(([k, tt]) => `<option value="${k}" ${k === s.type ? "selected" : ""}>${esc(tt.label)}</option>`).join("")}</select>
+      <input data-sf="title" placeholder="כותרת (לא חובה)" value="${esc(s.title)}">
+      ${s.type === "insert" ? `<select data-sf="insertKind"><option value="">סוג אינסרט</option>${INSERT_KINDS.map(k => `<option ${k === s.insertKind ? "selected" : ""}>${k}</option>`).join("")}</select>` : ""}
+      <input data-sf="duration" class="dur" placeholder="דק׳:שנ׳" value="${esc(s.duration)}" dir="ltr" title="משך משוער, למשל 1:30">
+      <span class="seg-tools">
+        <button type="button" class="icon-btn" data-move="-1" ${i === 0 ? "disabled" : ""} title="למעלה">▲</button>
+        <button type="button" class="icon-btn" data-move="1" ${i === count - 1 ? "disabled" : ""} title="למטה">▼</button>
+        <button type="button" class="icon-btn" data-segdel title="מחיקה">🗑</button>
+      </span>
+    </div>
+    <div class="help">${esc(t.hint)}</div>
+    <textarea data-sf="text" rows="4" placeholder="הטקסט / השאלות לחלק זה">${esc(s.text)}</textarea>
+    <input data-sf="notes" placeholder="הערות הפקה (מוזיקה, אפקט, מי מדבר...)" value="${esc(s.notes)}">
+  </div>`;
+}
+
+/** פאנל צד: סיכום התחקיר של הפרק לשילוב בתסריט */
+function researchSideHtml(n, ctx) {
+  const ro = ctx.readOnly;
+  const cards = ctx.cards.filter(c => +c.episode === n);
+  const hi = cards.filter(c => c.highlight);
+  const rest = cards.filter(c => !c.highlight);
+  const g = dataOf(ctx.project, "research");
+  const guide = GUIDE_POINTS.map(p => g[`g${n}_${p.key}`] ? `<div class="gp"><b>${esc(p.label)}:</b> ${nl2br(g[`g${n}_${p.key}`])}</div>` : "").join("");
+  const cardLi = c => `<li class="rcard ${c.highlight ? "hi" : ""}">
+      <div class="rc-top"><span class="chip">${esc(CARD_KINDS[c.kind] || "")}</span>${c.useIn ? `<span class="chip alt">${esc(c.useIn)}</span>` : ""}</div>
+      <div>${nl2br(c.content)}</div>
+      ${c.source ? `<div class="src">מקור: ${c.url ? linkify(c.url) : ""} ${esc(c.source)}</div>` : ""}
+      ${ro ? "" : `<button type="button" class="btn sm ghost" data-insert="${esc(c.id)}">⬅ שילוב בחלק הנבחר</button>`}
+    </li>`;
+  return `<div class="side-box">
+    <h3>📚 סיכום תחקיר – פרק ${n}</h3>
+    <p class="muted small">${ro ? "" : "לחצו על חלק בליין-אפ ואז על \"שילוב\" כדי להכניס את פרט המידע לטקסט."}</p>
+    <div class="hl-count ${hi.length >= MIN_HIGHLIGHTS ? "ok" : ""}">⭐ ${hi.length}/${MIN_HIGHLIGHTS} פרטי מידע מסומנים לשילוב בפרק</div>
+    ${guide ? `<div class="guide-points">${guide}</div>` : ""}
+    ${hi.length ? `<h4>⭐ פרטי מידע לשילוב בפרק</h4><ul class="rcards">${hi.map(cardLi).join("")}</ul>` : ""}
+    ${rest.length ? `<details><summary>שאר כרטיסי המידע (${rest.length})</summary><ul class="rcards">${rest.map(cardLi).join("")}</ul></details>` : ""}
+    ${!cards.length ? `<p class="empty">עדיין אין כרטיסי מידע לפרק זה.</p>` : ""}
+    ${ro ? "" : `<div class="row"><a class="btn ghost sm" href="#/s/research/${n}">לתחקיר הפרק</a><a class="btn ghost sm" href="#/summary/${n}">דף סיכום להדפסה</a></div>`}
+  </div>`;
+}
+
+export function bindEpisode(root, sec, ctx, saver, rerender) {
+  const sid = sec.id;
+  const ep = ctx.episodes[sid] = ctx.episodes[sid] || {};
+  if (!ep.segments) ep.segments = defaultSegments();
+  let focusedSeg = null;
+
+  $$("[data-ek]", root).forEach(el => el.addEventListener(el.tagName === "SELECT" ? "change" : "input", () => {
+    saver.episode(sid, el.dataset.ek, el.value);
+  }));
+  $$("[data-eb]", root).forEach(el => el.addEventListener("change", () => saver.episode(sid, el.dataset.eb, el.checked)));
+
+  const saveSegs = () => {
+    saver.episode(sid, "segments", ep.segments);
+    const tot = ep.segments.reduce((a, s) => a + parseDuration(s.duration), 0);
+    const el = $("#totalDur", root); if (el) el.textContent = fmtDuration(tot);
+  };
+  $$("[data-seg]", root).forEach(card => {
+    const id = card.dataset.seg;
+    const seg = () => ep.segments.find(s => s.id === id);
+    card.addEventListener("focusin", () => {
+      focusedSeg = id;
+      $$(".segment.focused", root).forEach(x => x.classList.remove("focused"));
+      card.classList.add("focused");
+    });
+    $$("[data-sf]", card).forEach(el => {
+      const ev = el.tagName === "SELECT" ? "change" : "input";
+      el.addEventListener(ev, () => {
+        seg()[el.dataset.sf] = el.value;
+        saveSegs();
+        if (el.dataset.sf === "type") rerender();
+      });
+    });
+    $$("[data-move]", card).forEach(b => b.onclick = () => {
+      const i = ep.segments.findIndex(s => s.id === id), j = i + (+b.dataset.move);
+      [ep.segments[i], ep.segments[j]] = [ep.segments[j], ep.segments[i]];
+      saveSegs(); rerender();
+    });
+    $("[data-segdel]", card).onclick = async () => {
+      if (!(await confirmBox("למחוק את החלק הזה מהליין-אפ?"))) return;
+      ep.segments = ep.segments.filter(s => s.id !== id);
+      saveSegs(); rerender();
+    };
+  });
+  const add = $("#addSeg", root);
+  if (add) add.onclick = () => {
+    ep.segments.push({ id: uid(), type: $("#newSegType", root).value, title: "", text: "", duration: "", insertKind: "", notes: "" });
+    saveSegs(); rerender();
+  };
+  // שילוב פרט מידע מהתחקיר
+  $$("[data-insert]", root).forEach(b => b.onclick = () => {
+    const card = ctx.cards.find(c => c.id === b.dataset.insert);
+    const targetId = focusedSeg || ep.segments[0]?.id;
+    if (!card || !targetId) return toast("בחרו קודם חלק בליין-אפ", "err");
+    const seg = ep.segments.find(s => s.id === targetId);
+    const piece = card.content + (card.source ? ` (מקור: ${card.source})` : "");
+    seg.text = (seg.text ? seg.text + "\n" : "") + piece;
+    const ta = $(`[data-seg="${targetId}"] [data-sf="text"]`, root);
+    if (ta) { ta.value = seg.text; ta.focus(); }
+    saveSegs();
+    toast("פרט המידע שולב בליין-אפ");
+  });
+}
+
+// =========================================================
+// מסמך ריכוז תחקירים
+// =========================================================
+export function researchTabs(ctx) {
+  const max = isUnits5(ctx.project) ? 7 : 6;
+  return [0, ...Array.from({ length: max }, (_, i) => i + 1)];
+}
+
+export function renderResearchHtml(ctx, ep) {
+  const ro = ctx.readOnly;
+  const d = dataOf(ctx.project, "research");
+  const cards = ctx.cards.filter(c => +c.episode === ep).sort((a, b) => (b.highlight ? 1 : 0) - (a.highlight ? 1 : 0));
+  const hi = cards.filter(c => c.highlight).length;
+  const tabs = researchTabs(ctx).map(n => {
+    const cnt = ctx.cards.filter(c => +c.episode === n).length;
+    return `<a class="tab ${n === ep ? "active" : ""}" href="${ctx.base}/${n}">${n === 0 ? "תחקיר כללי ראשוני" : `תחקיר פרק ${n}`} <span class="cnt">${cnt}</span></a>`;
+  }).join("");
+
+  return `
+    <div class="intro">כתבו במסך זה את התחקירים לפרוייקט ולפרקים השונים. ${ep > 0 ? `לאחר כתיבת התחקיר סמנו ⭐ לפחות ${MIN_HIGHLIGHTS} פרטי מידע שיופיעו כקטעי קישור בתוך הפרק המוקלט – בפתיחים ובסגירים, בקטעי מעבר ובפתיח לשאלות.` : "התחקיר הכללי ילווה הן את הפרוייקטון והן את פרוייקט הגמר."}</div>
+    <div class="tabs scroll">${tabs}</div>
+
+    ${ep > 0 ? `<div class="row between">
+      <div class="hl-count ${hi >= MIN_HIGHLIGHTS ? "ok" : ""}">⭐ ${hi}/${MIN_HIGHLIGHTS} פרטי מידע מסומנים</div>
+      <a class="btn ghost sm" href="${ctx.summaryBase}/${ep}">📄 סיכום התחקיר לפי נקודות מנחות</a></div>` : ""}
+
+    <div class="block">
+      <h3>${ep === 0 ? "תחקיר כללי ראשוני" : `תחקיר פרק ${ep}`} – טקסט חופשי</h3>
+      ${fieldHtml({ label: "כתבו את התחקיר במילים שלכם (אין להעתיק ישירות מהמקורות)", type: "textarea", rows: 8 }, d[`text${ep}`], ro, `data-rk="text${ep}"`)}
+    </div>
+
+    ${ep > 0 ? `<div class="block"><h3>נקודות מנחות לסיכום התחקיר</h3>
+      ${GUIDE_POINTS.map(p => fieldHtml({ label: p.label, type: "textarea", rows: 2 }, d[`g${ep}_${p.key}`], ro, `data-rk="g${ep}_${p.key}"`)).join("")}
+    </div>` : ""}
+
+    <div class="block">
+      <h3>כרטיסי מידע ${ep > 0 ? "ופרטי מידע לשילוב בפרק" : ""}</h3>
+      ${ro ? "" : `<form id="cardForm" class="card-form">
+        <div class="row wrap">
+          <select name="kind">${Object.entries(CARD_KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+          ${ep > 0 ? `<select name="useIn"><option value="">היכן ישולב בפרק?</option>${USE_IN.map(u => `<option>${u}</option>`).join("")}</select>` : ""}
+          ${ep > 0 ? `<label class="check"><input type="checkbox" name="highlight"> ⭐ פרט מידע לשילוב בפרק</label>` : ""}
+        </div>
+        <textarea name="content" rows="3" placeholder="המידע במילים שלכם" required></textarea>
+        <div class="row wrap">
+          <input name="source" placeholder="שם המקור (אתר, ספר, מרואיין...)">
+          <input name="url" dir="ltr" placeholder="https://קישור למקור">
+          <button class="btn">+ הוספת כרטיס</button>
+        </div>
+      </form>`}
+      <ul class="rcards big">${cards.map(c => cardHtml(c, ro, ep)).join("") || `<li class="empty">אין עדיין כרטיסי מידע.</li>`}</ul>
+    </div>`;
+}
+
+function cardHtml(c, ro, ep) {
+  return `<li class="rcard ${c.highlight ? "hi" : ""}" data-card="${esc(c.id)}">
+    <div class="rc-top">
+      <span class="chip">${esc(CARD_KINDS[c.kind] || "")}</span>
+      ${c.useIn ? `<span class="chip alt">${esc(c.useIn)}</span>` : ""}
+      ${ro ? (c.highlight ? "⭐" : "") : `<span class="seg-tools">
+        ${ep > 0 ? `<button type="button" class="icon-btn star ${c.highlight ? "on" : ""}" data-star title="סימון לשילוב בפרק">${c.highlight ? "⭐" : "☆"}</button>` : ""}
+        <button type="button" class="icon-btn" data-cedit title="עריכה">✏️</button>
+        <button type="button" class="icon-btn" data-cdel title="מחיקה">🗑</button></span>`}
+    </div>
+    <div class="rc-content">${nl2br(c.content)}</div>
+    ${c.source || c.url ? `<div class="src">מקור: ${esc(c.source || "")} ${c.url ? linkify(c.url) : ""}</div>` : ""}
+  </li>`;
+}
+
+export function bindResearch(root, ctx, ep, saver, rerender) {
+  const tid = ctx.project.teamUid;
+  $$("[data-rk]", root).forEach(el => el.addEventListener("input", () => saver.field("research", el.dataset.rk, el.value)));
+  const form = $("#cardForm", root);
+  if (form) form.onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const card = {
+      episode: ep, kind: fd.get("kind"), content: String(fd.get("content")).trim(),
+      source: String(fd.get("source") || "").trim(), url: String(fd.get("url") || "").trim(),
+      useIn: fd.get("useIn") || "", highlight: !!fd.get("highlight"), createdAt: serverTimestamp()
+    };
+    if (!card.content) return;
+    try {
+      const ref = await tracked(addDoc(collection(db, "projects", tid, "cards"), card));
+      ctx.cards.push({ id: ref.id, ...card });
+      if (statusOf(ctx.project, "research") === "todo") saver.status("research", "progress");
+      rerender();
+      toast("הכרטיס נוסף");
+    } catch (err) { toast(errMsg(err), "err"); }
+  };
+  $$("[data-card]", root).forEach(li => {
+    const id = li.dataset.card;
+    const card = ctx.cards.find(c => c.id === id);
+    const ref = doc(db, "projects", tid, "cards", id);
+    const star = $("[data-star]", li);
+    if (star) star.onclick = async () => {
+      card.highlight = !card.highlight;
+      await tracked(updateDoc(ref, { highlight: card.highlight })).catch(e => toast(errMsg(e), "err"));
+      rerender();
+    };
+    const del = $("[data-cdel]", li);
+    if (del) del.onclick = async () => {
+      if (!(await confirmBox("למחוק את כרטיס המידע?"))) return;
+      await tracked(deleteDoc(ref)).catch(e => toast(errMsg(e), "err"));
+      ctx.cards = ctx.cards.filter(c => c.id !== id);
+      rerender();
+    };
+    const edit = $("[data-cedit]", li);
+    if (edit) edit.onclick = () => {
+      li.innerHTML = `<div class="card-form">
+        <div class="row wrap">
+          <select data-f="kind">${Object.entries(CARD_KINDS).map(([k, v]) => `<option value="${k}" ${k === card.kind ? "selected" : ""}>${v}</option>`).join("")}</select>
+          ${ep > 0 ? `<select data-f="useIn"><option value="">היכן ישולב בפרק?</option>${USE_IN.map(u => `<option ${u === card.useIn ? "selected" : ""}>${u}</option>`).join("")}</select>` : ""}
+        </div>
+        <textarea data-f="content" rows="3">${esc(card.content)}</textarea>
+        <div class="row wrap"><input data-f="source" value="${esc(card.source)}" placeholder="שם המקור"><input data-f="url" dir="ltr" value="${esc(card.url)}" placeholder="https://"></div>
+        <div class="row"><button class="btn sm" data-save>שמירה</button><button class="btn ghost sm" data-cancel>ביטול</button></div></div>`;
+      $("[data-cancel]", li).onclick = rerender;
+      $("[data-save]", li).onclick = async () => {
+        const upd = {};
+        $$("[data-f]", li).forEach(el => { upd[el.dataset.f] = el.value.trim(); });
+        Object.assign(card, upd);
+        await tracked(updateDoc(ref, upd)).catch(e => toast(errMsg(e), "err"));
+        rerender();
+      };
+    };
+  });
+}
+
+// =========================================================
+// דף סיכום התחקיר (להדפסה)
+// =========================================================
+export function summaryHtml(ctx, n) {
+  const p = ctx.project;
+  const d = dataOf(p, "research");
+  const cards = ctx.cards.filter(c => +c.episode === n);
+  const hi = cards.filter(c => c.highlight);
+  const epDoc = ctx.episodes[`y12ep${n}`]?.topic ? ctx.episodes[`y12ep${n}`] : (ctx.episodes[`y11ep${n}`] || {});
+  const projectName = dataOf(p, "main").projectName || "";
+  const sources = [...new Map(cards.filter(c => c.source || c.url).map(c => [(c.url || c.source), c])).values()];
+
+  const byUse = {};
+  hi.forEach(c => { const k = c.useIn || "ללא שיוך"; (byUse[k] = byUse[k] || []).push(c); });
+
+  return `<article class="summary-page">
+    <header>
+      <h1>סיכום תחקיר – פרק ${n}</h1>
+      <p>${esc(projectName)}${projectName ? " · " : ""}${esc(p.displayName || "")} · ${esc(p.schoolName || "")}</p>
+      ${epDoc.spotifyName ? `<p><b>שם הפרק:</b> ${esc(epDoc.spotifyName)}</p>` : ""}
+      ${epDoc.topic ? `<p><b>נושא הפרק:</b> ${nl2br(epDoc.topic)}</p>` : ""}
+    </header>
+    <section><h2>נקודות מנחות</h2>
+      ${GUIDE_POINTS.map(g => `<div class="gp"><b>${esc(g.label)}:</b> ${d[`g${n}_${g.key}`] ? nl2br(d[`g${n}_${g.key}`]) : `<span class="empty">לא מולא</span>`}</div>`).join("")}
+    </section>
+    <section><h2>⭐ פרטי מידע לשילוב בפרק (${hi.length}/${MIN_HIGHLIGHTS})</h2>
+      ${Object.keys(byUse).length ? USE_IN.concat(["ללא שיוך"]).filter(u => byUse[u]).map(u => `
+        <h3>${esc(u)}</h3><ol>${byUse[u].map(c => `<li>${nl2br(c.content)}${c.source ? ` <span class="src">(${esc(c.source)})</span>` : ""}</li>`).join("")}</ol>`).join("")
+        : `<p class="empty">לא סומנו פרטי מידע.</p>`}
+    </section>
+    <section><h2>כל המידע לפי נושאים</h2>
+      ${SUMMARY_GROUPS.map(g => {
+        const items = cards.filter(c => g.kinds.includes(c.kind));
+        return items.length ? `<h3>${esc(g.title)}</h3><ul>${items.map(c => `<li>${c.highlight ? "⭐ " : ""}${nl2br(c.content)}</li>`).join("")}</ul>` : "";
+      }).join("") || `<p class="empty">אין כרטיסי מידע.</p>`}
+    </section>
+    ${d[`text${n}`] ? `<section><h2>טקסט התחקיר</h2><p>${nl2br(d[`text${n}`])}</p></section>` : ""}
+    <section><h2>מקורות</h2>
+      ${sources.length ? `<ol>${sources.map(c => `<li>${esc(c.source || "")} ${c.url ? `<span dir="ltr">${esc(c.url)}</span>` : ""}</li>`).join("")}</ol>` : `<p class="empty">לא צוינו מקורות.</p>`}
+    </section>
+  </article>`;
+}
+
+// =========================================================
+// הערות ומשובים
+// =========================================================
+export function commentsHtml(comments, sid) {
+  const list = comments.filter(c => (sid ? c.sectionId === sid : true));
+  if (!list.length) return "";
+  return `<div class="comments">${list.map(c => `
+    <div class="comment role-${esc(c.role)}">
+      <div class="c-head"><b>${esc(c.authorName)}</b> <span class="muted small">${esc(roleName(c.role))} · ${fmtDate(c.createdAt)}${!sid && c.sectionTitle ? ` · ${esc(c.sectionTitle)}` : ""}</span></div>
+      <div>${nl2br(c.text)}</div>
+    </div>`).join("")}</div>`;
+}
+
+export function roleName(r) {
+  return { teacher: "מורה", examiner: "בוחן", admin: "מנהל", team: "צוות" }[r] || "";
+}
+
+export { PARTS, SECTIONS, sectionsFor };
+
+// =========================================================
+// מצב מילוי סעיפים (לחלונית התלמיד ולתצוגת הצוות החינוכי)
+// =========================================================
+const filled = v => Array.isArray(v) ? v.some(r => Object.values(r || {}).some(x => String(x).trim())) : !!String(v ?? "").trim();
+
+/** מחזיר {done, total} – כמה שדות מולאו בסעיף; null לסעיפי מידע בלבד */
+export function fillOf(sec, ctx) {
+  const p = ctx.project, d = dataOf(p, sec.id), u5 = isUnits5(p);
+  let done = 0, total = 0;
+  const count = v => { total++; if (filled(v)) done++; };
+  if (sec.episode) {
+    const ep = ctx.episodes[sec.id] || {};
+    EPISODE_FIELDS.forEach(f => count(ep[f.key]));
+    count((ep.segments || []).some(s => String(s.text || "").trim()) ? "x" : "");
+    return { done, total };
+  }
+  if (sec.custom === "research") {
+    researchTabs(ctx).forEach(n => count(d[`text${n}`] || (ctx.cards.some(c => +c.episode === n) ? "x" : "")));
+    return { done, total };
+  }
+  for (const b of sec.blocks || []) {
+    if (b.kind === "fields") b.fields.filter(f => !f.only5 || u5).forEach(f => count(d[f.key]));
+    else if (b.kind === "repeat") for (let i = 1; i <= b.times; i++) b.fields.forEach(f => count(d[`${b.keyPrefix}${i}_${f.key}`]));
+    else if (b.kind === "table") count(d[b.key]);
+    else if (b.kind === "perStudent") (p.members || []).forEach((_, i) => b.fields.forEach(f => count(d[`${i}_${f.key}`])));
+    else if (b.kind === "selfcheck") b.groups.forEach((g, gi) => g.items.forEach((_, qi) => count(d[`g${gi}_${qi}`])));
+  }
+  return total ? { done, total } : null;
+}
+
+export function fillIcon(f) {
+  if (!f) return "";
+  if (f.done === 0) return `<span class="fill-ic none" title="לא מולא">○</span>`;
+  if (f.done >= f.total) return `<span class="fill-ic full" title="מולא במלואו">✓</span>`;
+  return `<span class="fill-ic part" title="מולא חלקית">◐</span>`;
+}
+
+/** חלונית מצב המילוי */
+export function fillPanelHtml(ctx, currentId, hrefFor) {
+  const secs = sectionsFor(isUnits5(ctx.project));
+  let allDone = 0, allTotal = 0;
+  const parts = PARTS.map(part => {
+    const items = secs.filter(s => s.part === part.id).map(s => {
+      const f = fillOf(s, ctx);
+      if (f && !s.optional) { allDone += f.done; allTotal += f.total; }
+      const pct = f ? Math.round(f.done * 100 / f.total) : 0;
+      return `<a class="fp-item ${s.id === currentId ? "active" : ""}" href="${hrefFor(s.id)}">
+        ${f ? fillIcon(f) : `<span class="fill-ic info">ℹ</span>`}
+        <span class="fp-title">${esc(s.title)}</span>
+        ${f ? `<span class="fp-count">${f.done}/${f.total}</span><span class="fp-bar"><i style="width:${pct}%"></i></span>` : ""}
+      </a>`;
+    }).join("");
+    return `<div class="fp-part"><div class="fp-part-title" style="color:${part.color}">${esc(part.title)}</div>${items}</div>`;
+  }).join("");
+  const pct = allTotal ? Math.round(allDone * 100 / allTotal) : 0;
+  return `<div class="fp-head"><b>📋 מצב מילוי התיק</b><span>${allDone}/${allTotal} שדות · ${pct}%</span></div>
+    <div class="fp-legend"><span class="fill-ic full">✓</span> מולא <span class="fill-ic part">◐</span> חלקית <span class="fill-ic none">○</span> טרם מולא</div>
+    ${parts}`;
+}

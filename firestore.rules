@@ -1,0 +1,101 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- פונקציות עזר ----------
+    function signedIn() { return request.auth != null; }
+    function uidIs(u) { return signedIn() && request.auth.uid == u; }
+    function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return hasProfile() && me().role == 'admin'; }
+    function isStaff(role) { return hasProfile() && me().role == role && me().status == 'approved'; }
+    function project(tid) { return get(/databases/$(database)/documents/projects/$(tid)).data; }
+
+    // מי רשאי לצפות בפרויקט: הצוות עצמו, המורה של הכיתה, בוחן של בית הספר, מנהל
+    function canView(p) {
+      return isAdmin()
+        || uidIs(p.teamUid)
+        || (isStaff('teacher') && p.teacherUid == request.auth.uid)
+        || (isStaff('examiner') && p.schoolId in me().schoolIds);
+    }
+    function isProjectTeacher(p) { return isStaff('teacher') && p.teacherUid == request.auth.uid; }
+
+    // ---------- בתי ספר: קריאה לכולם, כתיבה למנהל ----------
+    match /schools/{sid} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---------- כיתות: קריאה לכולם (לבחירה בהרשמה), יצירה ע"י מורה מאושר ----------
+    match /classes/{cid} {
+      allow read: if true;
+      allow create: if isStaff('teacher')
+        && request.resource.data.teacherUid == request.auth.uid
+        && request.resource.data.schoolId in me().schoolIds;
+      allow update, delete: if isAdmin() || (isStaff('teacher') && resource.data.teacherUid == request.auth.uid);
+    }
+
+    // ---------- פרופילי משתמשים ----------
+    match /users/{uid} {
+      allow read: if uidIs(uid) || isAdmin();
+      allow create: if uidIs(uid) && (
+        (request.resource.data.role in ['teacher', 'examiner'] && request.resource.data.status == 'pending')
+        || (request.resource.data.role == 'team' && request.resource.data.status == 'approved')
+        || (request.resource.data.role == 'admin' && request.resource.data.status == 'approved'
+            && request.auth.token.email == 'admin@teams.podcast-studio.app')
+      );
+      allow update: if isAdmin()
+        || (uidIs(uid) && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'status', 'schoolIds']));
+      allow delete: if isAdmin();
+    }
+
+    // ---------- מדריך צוותים: שמות לבחירה במסך הכניסה ----------
+    match /teamDirectory/{tid} {
+      allow read: if true;
+      allow create: if uidIs(tid);
+      allow update: if uidIs(tid) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // ---------- סיסמאות הצוותים: גלויות לצוות, למורה של הכיתה ולמנהל ----------
+    match /secrets/{tid} {
+      allow read: if uidIs(tid) || isAdmin() || (isStaff('teacher') && resource.data.teacherUid == request.auth.uid);
+      allow create, update: if uidIs(tid) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // ---------- פרויקטים ----------
+    match /projects/{tid} {
+      allow read: if canView(resource.data);
+      allow create: if uidIs(tid) && request.resource.data.teamUid == tid;
+      allow update: if uidIs(tid) || isAdmin()
+        || (isProjectTeacher(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stages', 'updatedAt', 'units']));
+      allow delete: if isAdmin();
+
+      match /episodes/{eid} {
+        allow read: if canView(project(tid));
+        allow create, update: if uidIs(tid) || isAdmin() || isProjectTeacher(project(tid));
+        allow delete: if isAdmin();
+      }
+      match /cards/{cid} {
+        allow read: if canView(project(tid));
+        allow write: if uidIs(tid) || isAdmin();
+      }
+      match /comments/{cid} {
+        allow read: if canView(project(tid));
+        allow create: if canView(project(tid)) && request.resource.data.authorUid == request.auth.uid;
+        allow delete: if isAdmin() || (signedIn() && resource.data.authorUid == request.auth.uid);
+      }
+      match /grades/{gid} {
+        allow read: if canView(project(tid));
+        allow write: if isAdmin() || (isStaff('examiner') && gid == request.auth.uid && canView(project(tid)));
+      }
+    }
+
+    // ---------- יומן פעילות: כל משתמש מחובר כותב, רק המנהל קורא ----------
+    match /logs/{lid} {
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow read, delete: if isAdmin();
+    }
+  }
+}
