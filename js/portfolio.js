@@ -1,12 +1,13 @@
 // ===== רינדור תיק ההפקה – משותף לתלמידים (עריכה) ולצוות החינוכי (צפייה) =====
 import {
   db, doc, updateDoc, setDoc, addDoc, deleteDoc, collection, serverTimestamp
-} from "./firebase.js?v=20261210f";
+} from "./firebase.js?v=20261210g";
 import {
   PARTS, SECTIONS, sectionsFor, COMPONENTS, EPISODE_FIELDS, SEGMENT_TYPES, INSERT_KINDS,
   defaultSegments, CARD_KINDS, USE_IN, GUIDE_POINTS, SUMMARY_GROUPS, MIN_HIGHLIGHTS, uid
-} from "./data.js?v=20261210f";
-import { esc, nl2br, $, $$, toast, debounce, errMsg, spotifyEmbed, confirmBox, fmtDate, tracked } from "./ui.js?v=20261210f";
+} from "./data.js?v=20261210g";
+import { OLD_PORTFOLIO_URL } from "./config.js?v=20261210g";
+import { esc, nl2br, $, $$, toast, debounce, errMsg, spotifyEmbed, confirmBox, fmtDate, tracked } from "./ui.js?v=20261210g";
 
 export const STATUS = {
   todo: { label: "טרם התחיל", cls: "st-todo" },
@@ -839,4 +840,33 @@ export function fillPanelHtml(ctx, currentId, hrefFor) {
   return `<div class="fp-head"><b>📋 מצב מילוי התיק</b><span>${allDone}/${allTotal} שדות · ${pct}%</span></div>
     <div class="fp-legend"><span class="fill-ic full">✓</span> מולא <span class="fill-ic part">◐</span> חלקית <span class="fill-ic none">○</span> טרם מולא</div>
     ${parts}`;
+}
+
+
+// =========================================================
+// סקאלת התקדמות צבעונית לפי פרקי התיק (לצוות החינוכי) וקישור לתיק הישן
+// =========================================================
+export function oldPortfolioHtml() {
+  return `<div class="old-portfolio no-print">📎 <a href="${esc(OLD_PORTFOLIO_URL)}" target="_blank" rel="noopener">תיק ההפקה בפורמט הישן – תשפ"ז</a></div>`;
+}
+
+export function progressScaleHtml(ctx) {
+  const secs = sectionsFor(isUnits5(ctx.project));
+  let allDone = 0, allTotal = 0;
+  const parts = PARTS.map(part => {
+    let done = 0, total = 0;
+    secs.filter(s => s.part === part.id && !s.optional).forEach(s => {
+      const f = fillOf(s, ctx);
+      if (f) { done += f.done; total += f.total; }
+    });
+    allDone += done; allTotal += total;
+    return { part, done, total, pct: total ? Math.round(done * 100 / total) : 0 };
+  }).filter(x => x.total);
+  const pct = allTotal ? Math.round(allDone * 100 / allTotal) : 0;
+  return `<div class="pscale no-print">
+    <div class="pscale-head"><b>📊 התקדמות התיק</b><span>מולאו ${allDone} מתוך ${allTotal} שדות · ${pct}% · נותרו ${allTotal - allDone}</span></div>
+    <div class="pscale-bar">${parts.map(x => `<div class="pscale-seg" style="flex:${x.total};--c:${x.part.color}" title="${esc(x.part.title)}: ${x.done}/${x.total}">
+        <i style="width:${x.pct}%"></i><span>${x.pct}%</span></div>`).join("")}</div>
+    <div class="pscale-legend">${parts.map(x => `<span><em style="background:${x.part.color}"></em>${esc(x.part.title)}: <b>${x.done}/${x.total}</b> · נשאר ${x.total - x.done}</span>`).join("")}</div>
+  </div>`;
 }

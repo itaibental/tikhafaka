@@ -1,11 +1,11 @@
 import {
   db, collection, query, where, list, updateDoc, setDoc, doc, serverTimestamp, logAction, createTeamAccount
-} from "../firebase.js?v=20261210f";
-import { TEAM_EMAIL_DOMAIN } from "../config.js?v=20261210f";
-import { esc, $, $$, toast, errMsg, fmtDate, randomPassword } from "../ui.js?v=20261210f";
-import { progressOf, pendingApprovals, dataOf } from "../portfolio.js?v=20261210f";
-import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261210f";
-import { canExamine } from "../roles.js?v=20261210f";
+} from "../firebase.js?v=20261210g";
+import { TEAM_EMAIL_DOMAIN } from "../config.js?v=20261210g";
+import { esc, $, $$, toast, errMsg, fmtDate, randomPassword } from "../ui.js?v=20261210g";
+import { progressOf, pendingApprovals, dataOf } from "../portfolio.js?v=20261210g";
+import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261210g";
+import { canExamine } from "../roles.js?v=20261210g";
 
 /** לשוניות מורה / בוחן – מוצגות רק למורה שקיבל הרשאת בוחן */
 export function staffTabs(profile, active) {

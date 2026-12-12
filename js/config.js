@@ -18,3 +18,6 @@ export const TEAM_EMAIL_DOMAIN = "teams.podcast-studio.app";
 // חשבון המנהל: נכנסים אליו עם סיסמה בלבד (מסך "כניסת מנהל").
 // אם משנים את הכתובת – יש לעדכן אותה גם בקובץ firestore.rules
 export const ADMIN_EMAIL = "admin@teams.podcast-studio.app";
+
+// קישור לתיק ההפקה בפורמט הישן (תשפ"ז). אפשר להחליף בקישור אחר.
+export const OLD_PORTFOLIO_URL = "https://docs.google.com/document/d/1T-UajIYvXqa-NL7N_7HW8VOVsP-tPQ8OETvatlMljfQ/edit?usp=sharing";

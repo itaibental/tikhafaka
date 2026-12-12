@@ -1,14 +1,14 @@
 import {
   db, doc, setDoc, addDoc, collection, query, orderBy, list, getOne, serverTimestamp, updateDoc, logAction
-} from "../firebase.js?v=20261210f";
-import { sectionById, RUBRIC, COMPONENTS, MIN_HIGHLIGHTS } from "../data.js?v=20261210f";
-import { esc, $, $$, toast, errMsg, nl2br, modal, fmtDate } from "../ui.js?v=20261210f";
+} from "../firebase.js?v=20261210g";
+import { sectionById, RUBRIC, COMPONENTS, MIN_HIGHLIGHTS } from "../data.js?v=20261210g";
+import { esc, $, $$, toast, errMsg, nl2br, modal, fmtDate } from "../ui.js?v=20261210g";
 import {
   PARTS, sectionsFor, isUnits5, unitsLabel, statusOf, statusBadge, progressOf, stageOf, dataOf,
-  renderSectionHtml, renderEpisodeHtml, renderResearchHtml, summaryHtml, commentsHtml, makeSaver, fillPanelHtml
-} from "../portfolio.js?v=20261210f";
-import { openTeamPasswordModal } from "./admin.js?v=20261210f";
-import { canExamine, examSchoolsOf } from "../roles.js?v=20261210f";
+  renderSectionHtml, progressScaleHtml, oldPortfolioHtml, renderEpisodeHtml, renderResearchHtml, summaryHtml, commentsHtml, makeSaver, fillPanelHtml
+} from "../portfolio.js?v=20261210g";
+import { openTeamPasswordModal } from "./admin.js?v=20261210g";
+import { canExamine, examSchoolsOf } from "../roles.js?v=20261210g";
 
 export async function renderProjectView(view, session, tid) {
   const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/").filter(Boolean); // view/tid/...
@@ -61,6 +61,7 @@ export async function renderProjectView(view, session, tid) {
       </div>
       <div class="progress-ring" style="--p:${prog.pct}"><span>${prog.pct}%</span></div>
     </div>
+    ${progressScaleHtml(ctx)}
     <div class="viewer">
       <aside class="viewer-nav fill-panel no-print"><a class="fp-item ${!mode ? "active" : ""}" href="#/view/${tid}">🏠 סקירה כללית${showGrade ? " וציון" : ""}</a>${nav}</aside>
       <div class="viewer-main">${main}</div>
@@ -93,7 +94,7 @@ function sectionView(ctx, sid, sub) {
   const role = ctx.viewRole || ctx.profile.role;
   const canApprove = sec.approval && (role === "teacher" || role === "admin");
 
-  return `
+  return `${sid === "main" ? oldPortfolioHtml() : ""}
     <div class="sec-head"><h2>${esc(sec.title)}</h2>${sec.noStatus ? "" : statusBadge(st)}</div>
     ${note ? `<div class="notice"><b>הערת אישור אחרונה:</b> ${nl2br(note)}</div>` : ""}
     ${canApprove ? `<div class="staff-panel no-print">
