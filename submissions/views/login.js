@@ -2,11 +2,11 @@
 import {
   auth, db, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail,
   doc, collection, query, where, writeBatch, list, serverTimestamp, logAction
-} from "../../js/firebase.js?v=20261215b";
-import { TEAM_EMAIL_DOMAIN, ADMIN_EMAIL } from "../../js/config.js?v=20261215b";
-import { esc, $, toast, errMsg } from "../../js/ui.js?v=20261215b";
-import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261215b";
-import { session, refreshSession, APP_TITLE } from "../app.js?v=20261215b";
+} from "../../js/firebase.js?v=20261215c";
+import { TEAM_EMAIL_DOMAIN, ADMIN_EMAIL } from "../../js/config.js?v=20261215c";
+import { esc, $, toast, errMsg } from "../../js/ui.js?v=20261215c";
+import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261215c";
+import { session, refreshSession, APP_TITLE } from "../app.js?v=20261215c";
 
 let schoolsCache = null;
 let paneToken = 0;
@@ -89,7 +89,7 @@ async function teamStep(schoolId) {
     new: () => {
       $("#sMode").innerHTML = `
         <p class="muted small">צוות של 1–3 תלמידים. כתבו שם מלא (שם פרטי ושם משפחה) לכל תלמיד/ה.</p>
-        ${[1, 2, 3].map(i => `<label>שם מלא – תלמיד/ה ${i}${i > 1 ? " (לא חובה)" : ""} <input id="m${i}" maxlength="60" placeholder="שם פרטי ושם משפחה"></label>`).join("")}
+        ${[1, 2, 3].map(i => `<label>שם מלא – תלמיד/ה ${i} <input id="m${i}" maxlength="60" placeholder="שם פרטי ושם משפחה"></label>`).join("")}
         <label>בחרו סיסמה (לפחות 6 תווים) <input type="password" id="np1" autocomplete="new-password"></label>
         <label>הקלידו שוב את הסיסמה <input type="password" id="np2" autocomplete="new-password"></label>
         <p class="notice small">הסיסמה גלויה למורה ולמנהל. אל תשתמשו בסיסמה שיש לכם באתרים אחרים.</p>

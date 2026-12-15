@@ -1,10 +1,10 @@
 // ===== דשבורד מורה: ההגשות של הצוותים בבתי הספר שלו, לפי 5 / 3 יח"ל =====
-import { db, collection, query, where, list, doc, setDoc, updateDoc, serverTimestamp, logAction, createTeamAccount } from "../../js/firebase.js?v=20261215b";
-import { TEAM_EMAIL_DOMAIN } from "../../js/config.js?v=20261215b";
-import { esc, $, toast, errMsg, modal, fmtDate, tracked, randomPassword } from "../../js/ui.js?v=20261215b";
-import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261215b";
-import { canExamine } from "../../js/roles.js?v=20261215b";
-import { FIELDS, STATUS, statusBadge, missingOf, isUrl, unitsPill, byUnits, linkCell, sortByName, bindFilters, submissionDetails } from "../common.js?v=20261215b";
+import { db, collection, query, where, list, doc, setDoc, updateDoc, serverTimestamp, logAction, createTeamAccount } from "../../js/firebase.js?v=20261215c";
+import { TEAM_EMAIL_DOMAIN } from "../../js/config.js?v=20261215c";
+import { esc, $, toast, errMsg, modal, fmtDate, tracked, randomPassword } from "../../js/ui.js?v=20261215c";
+import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261215c";
+import { canExamine } from "../../js/roles.js?v=20261215c";
+import { FIELDS, STATUS, statusBadge, missingOf, isUrl, unitsPill, byUnits, linkCell, sortByName, bindFilters, submissionDetails } from "../common.js?v=20261215c";
 
 /** לשוניות מורה / בוחן – רק למורה שקיבל הרשאת בוחן */
 export function staffTabs(profile, active) {
@@ -101,9 +101,9 @@ export function addTeamModal(me, schools, after) {
   if (!schools.length) return toast("לא שויכת לבית ספר", "err");
   const m = modal("הוספת צוות", `
     ${schools.length > 1 ? `<label>בית ספר <select id="atSchool">${schools.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label>` : ""}
-    ${[1, 2, 3].map(i => `<label>שם מלא – תלמיד/ה ${i}${i > 1 ? " (לא חובה)" : ""} <input id="atM${i}" maxlength="60" placeholder="שם פרטי ושם משפחה"></label>`).join("")}
+    ${[1, 2, 3].map(i => `<label>שם מלא – תלמיד/ה ${i} <input id="atM${i}" maxlength="60" placeholder="שם פרטי ושם משפחה"></label>`).join("")}
     <label>יח"ל <select id="atUnits"><option value="">לא נקבע</option><option value="5">5 יח"ל</option><option value="3">3 יח"ל</option></select></label>
-    ${FIELDS.map(f => `<label>${esc(f.label)} (לא חובה) ${f.key === "topic" ? `<textarea data-f="${f.key}"></textarea>` : `<input data-f="${f.key}" ${f.url ? `dir="ltr"` : ""}>`}</label>`).join("")}
+    ${FIELDS.map(f => `<label>${esc(f.label)} ${f.key === "topic" ? `<textarea data-f="${f.key}"></textarea>` : `<input data-f="${f.key}" ${f.url ? `dir="ltr"` : ""}>`}</label>`).join("")}
     <label>סיסמה לצוות (התלמידים ייכנסו איתה) <input id="atPass" value="${esc(randomPassword())}"></label>
     <button class="btn" id="atSave">יצירת הצוות</button>`, { wide: true });
   m.querySelector("#atSave").onclick = async () => {
