@@ -1,8 +1,8 @@
 // ===== צוות תלמידים: טופס ההגשה =====
-import { db, doc, setDoc, serverTimestamp, getOne, logAction } from "../../js/firebase.js?v=20261215b";
-import { esc, $, toast, errMsg, tracked, spotifyEmbed, fmtDate, confirmBox } from "../../js/ui.js?v=20261215b";
-import { isFullName, cleanName } from "../../js/teams.js?v=20261215b";
-import { FIELDS, statusBadge, missingOf, isUrl } from "../common.js?v=20261215b";
+import { db, doc, setDoc, serverTimestamp, getOne, logAction } from "../../js/firebase.js?v=20261215c";
+import { esc, $, toast, errMsg, tracked, spotifyEmbed, fmtDate, confirmBox } from "../../js/ui.js?v=20261215c";
+import { isFullName, cleanName } from "../../js/teams.js?v=20261215c";
+import { FIELDS, statusBadge, missingOf, isUrl } from "../common.js?v=20261215c";
 
 export async function renderTeam(view, session) {
   const me = session.profile;
@@ -26,7 +26,7 @@ export async function renderTeam(view, session) {
     ${locked ? `<div class="notice ok">ההגשה נקלטה. אם צריך לתקן משהו, פנו למורה כדי שיחזיר/תחזיר אותה לתיקון.</div>` : ""}
     <div class="card sub-form">
       <h2>חברי הצוות</h2>
-      <div class="two">${[0, 1, 2].map(i => `<label>שם מלא – תלמיד/ה ${i + 1}${i ? " (לא חובה)" : ""}
+      <div class="two">${[0, 1, 2].map(i => `<label>שם מלא – תלמיד/ה ${i + 1}
         <input data-member="${i}" maxlength="60" value="${esc((s.members || [])[i] || "")}" ${locked ? "disabled" : ""} placeholder="שם פרטי ושם משפחה"></label>`).join("")}</div>
       <h2>רמת הפרויקט</h2>
       <div class="units-choice">

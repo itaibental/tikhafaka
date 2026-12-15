@@ -1,11 +1,11 @@
 // ===== מנהל: תמונת מצב, כל ההגשות והציונים, בוחנים ושיוך לבתי ספר =====
 import {
   db, auth, collection, query, where, list, doc, addDoc, updateDoc, deleteDoc, serverTimestamp, sendPasswordResetEmail, logAction, createTeamAccount
-} from "../../js/firebase.js?v=20261215b";
-import { esc, nl2br, $, toast, errMsg, modal, confirmBox, fmtDate, randomPassword } from "../../js/ui.js?v=20261215b";
-import { isFullName, cleanName } from "../../js/teams.js?v=20261215b";
-import { unitsPill, byUnits, linkCell, sortByName, bindFilters, statusBadge, missingOf, SPECIALIZATION_SCHOOLS, normSchool, sameSchool, submissionDetails } from "../common.js?v=20261215b";
-import { editSubmission, returnSubmission, stateOf } from "./teacher.js?v=20261215b";
+} from "../../js/firebase.js?v=20261215c";
+import { esc, nl2br, $, toast, errMsg, modal, confirmBox, fmtDate, randomPassword } from "../../js/ui.js?v=20261215c";
+import { isFullName, cleanName } from "../../js/teams.js?v=20261215c";
+import { unitsPill, byUnits, linkCell, sortByName, bindFilters, statusBadge, missingOf, SPECIALIZATION_SCHOOLS, normSchool, sameSchool, submissionDetails } from "../common.js?v=20261215c";
+import { editSubmission, returnSubmission, stateOf } from "./teacher.js?v=20261215c";
 
 const TABS = [["overview", "תמונת מצב"], ["subs", "כל ההגשות והציונים"], ["teachers", "מורים"], ["examiners", "בוחנים"], ["assign", "שיוך בוחנים לבתי ספר"], ["schools", "בתי ספר"]];
 
