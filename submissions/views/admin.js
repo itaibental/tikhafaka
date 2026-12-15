@@ -4,7 +4,7 @@ import {
 } from "../../js/firebase.js?v=20261215a";
 import { esc, nl2br, $, toast, errMsg, modal, confirmBox, fmtDate, randomPassword } from "../../js/ui.js?v=20261215a";
 import { isFullName, cleanName } from "../../js/teams.js?v=20261215a";
-import { unitsPill, byUnits, linkCell, sortByName, bindFilters, statusBadge, missingOf, SPECIALIZATION_SCHOOLS, normSchool, submissionDetails } from "../common.js?v=20261215a";
+import { unitsPill, byUnits, linkCell, sortByName, bindFilters, statusBadge, missingOf, SPECIALIZATION_SCHOOLS, normSchool, sameSchool, submissionDetails } from "../common.js?v=20261215a";
 import { editSubmission, returnSubmission, stateOf } from "./teacher.js?v=20261215a";
 
 const TABS = [["overview", "תמונת מצב"], ["subs", "כל ההגשות והציונים"], ["teachers", "מורים"], ["examiners", "בוחנים"], ["assign", "שיוך בוחנים לבתי ספר"], ["schools", "בתי ספר"]];
@@ -310,14 +310,10 @@ function assign(body, { schools, staff, subs }, session, again) {
 }
 
 // ---------------- בתי ספר (משותפים לשתי האפליקציות) ----------------
-const missingSchools = schools => {
-  const have = new Set(schools.map(s => normSchool(s.name)));
-  return SPECIALIZATION_SCHOOLS.filter(n => !have.has(normSchool(n)));
-};
+const missingSchools = schools => SPECIALIZATION_SCHOOLS.filter(n => !schools.some(s => sameSchool(s.name, n)));
 
 async function schoolsTab(body, { schools }, session, again) {
   const projects = await list(collection(db, "projects")).catch(() => []);
-  const spec = new Set(SPECIALIZATION_SCHOOLS.map(normSchool));
   const miss = missingSchools(schools);
   body.innerHTML = `
     ${miss.length ? `<div class="card"><h2>בתי הספר של ההתמחות</h2>
@@ -328,7 +324,7 @@ async function schoolsTab(body, { schools }, session, again) {
       <div class="row wrap"><input id="scName" placeholder="שם בית ספר נוסף" maxlength="80"><button class="btn ghost" id="scAdd">+ הוספה</button></div>
       <ul class="plain list">${schools.map(s => {
         const n = projects.filter(p => p.schoolId === s.id).length;
-        return `<li class="row between"><span><b>${esc(s.name)}</b> <span class="muted small">${n} צוותים${spec.has(normSchool(s.name)) ? "" : " · לא ברשימת ההתמחות"}</span></span>
+        return `<li class="row between"><span><b>${esc(s.name)}</b> <span class="muted small">${n} צוותים${SPECIALIZATION_SCHOOLS.some(n => sameSchool(s.name, n)) ? "" : " · לא ברשימת ההתמחות"}</span></span>
           ${n ? "" : `<button class="btn ghost sm" data-del="${esc(s.id)}" data-name="${esc(s.name)}">מחיקה</button>`}</li>`;
       }).join("")}</ul></div>`;
   const add = async names => {
@@ -342,7 +338,7 @@ async function schoolsTab(body, { schools }, session, again) {
   $("#scAdd").onclick = () => {
     const name = normSchool($("#scName").value);
     if (!name) return;
-    if (schools.some(s => normSchool(s.name) === name)) return toast("בית הספר כבר ברשימה", "err");
+    if (schools.some(s => sameSchool(s.name, name))) return toast("בית הספר כבר ברשימה", "err");
     add([name]);
   };
   body.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {

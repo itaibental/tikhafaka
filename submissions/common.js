@@ -77,6 +77,13 @@ export const SPECIALIZATION_SCHOOLS = [
 ];
 /** השוואת שמות בתי ספר בלי רווחים כפולים וגרשיים שונים */
 export const normSchool = n => String(n || "").trim().replace(/\s+/g, " ").replace(/[׳`’]/g, "'").replace(/[״“”]/g, '"');
+/** מפתח השוואה: בלי מקפים, פיסוק ורווחים כפולים */
+const schoolKey = n => normSchool(n).replace(/[-–—,.()]/g, " ").replace(/\s+/g, " ").trim();
+/** האם שני שמות הם אותו בית ספר (גם "אורט נעמי שמר גן יבנה" = "נעמי שמר גן יבנה", "העמק המערבי יפעת" = "העמק המערבי - יפעת") */
+export const sameSchool = (a, b) => {
+  const x = schoolKey(a), y = schoolKey(b);
+  return x === y || (x.length > 5 && y.length > 5 && (` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `)));
+};
 
 /** קישור לתיק ההפקה הדיגיטלי המלא של הצוות (באפליקציה הראשית) */
 export const portfolioAppLink = teamUid => teamUid
