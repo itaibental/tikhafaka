@@ -1,14 +1,13 @@
 // ===== מנהל: תמונת מצב, כל ההגשות והציונים, בוחנים ושיוך לבתי ספר =====
 import {
-  db, auth, collection, query, where, list, doc, updateDoc, deleteDoc, sendPasswordResetEmail, logAction
+  db, auth, collection, query, where, list, doc, addDoc, updateDoc, deleteDoc, serverTimestamp, sendPasswordResetEmail, logAction
 } from "../../js/firebase.js?v=20261210g";
 import { esc, nl2br, $, toast, errMsg, modal, confirmBox, fmtDate } from "../../js/ui.js?v=20261210g";
-import { unitsPill, byUnits, linkCell, sortByName, bindFilters, statusBadge, missingOf } from "../common.js?v=20261210g";
+import { unitsPill, byUnits, linkCell, sortByName, bindFilters, statusBadge, missingOf, SPECIALIZATION_SCHOOLS, normSchool } from "../common.js?v=20261210g";
 import { editSubmission, returnSubmission, stateOf } from "./teacher.js?v=20261210g";
 import { submissionDetails } from "./examiner.js?v=20261210g";
 
-const TABS = [["overview", "תמונת מצב"], ["subs", "כל ההגשות והציונים"], ["examiners", "בוחנים"], ["assign", "שיוך בוחנים לבתי ספר"]];
-const STATUS_U = { pending: ["ממתין לאישור", "st-submitted"], approved: ["פעיל", "st-approved"], blocked: ["חסום", "st-returned"] };
+const TABS = [["overview", "תמונת מצב"], ["subs", "כל ההגשות והציונים"], ["examiners", "בוחנים"], ["assign", "שיוך בוחנים לבתי ספר"], ["schools", "בתי ספר"]];
 
 /** בוחן ותיק: schoolIds. מורה עם הרשאת בוחן: examSchoolIds */
 const isExaminerUser = u => u.role === "examiner" || (u.role === "teacher" && u.examiner === true);
@@ -39,7 +38,7 @@ export async function renderAdmin(view, session, parts) {
   const body = $("#adminBody");
   const data = await loadAll();
   const again = () => renderAdmin(view, session, parts);
-  ({ overview, subs: subsTab, examiners, assign }[tab] || overview)(body, data, session, again);
+  ({ overview, subs: subsTab, examiners, assign, schools: schoolsTab }[tab] || overview)(body, data, session, again);
 }
 
 // ---------------- תמונת מצב ----------------
@@ -47,7 +46,7 @@ function overview(body, { schools, subs, staff }) {
   const sub = subs.filter(s => s.status === "submitted");
   const reviewed = sub.filter(s => s._reviews.length);
   const exs = staff.filter(isExaminerUser);
-  const pending = staff.filter(u => u.role === "examiner" && u.status === "pending");
+  const pending = staff.filter(u => isExaminerUser(u) && u.status === "pending");
   const allScores = sub.flatMap(s => s._reviews);
   body.innerHTML = `
     <div class="stats">
@@ -60,6 +59,7 @@ function overview(body, { schools, subs, staff }) {
       <div class="stat"><b>${exs.filter(u => u.status === "approved").length}</b><span>בוחנים פעילים</span></div>
       <div class="stat ${pending.length ? "alert" : ""}"><b>${pending.length}</b><span>בוחנים ממתינים</span></div>
     </div>
+    ${missingSchools(schools).length ? `<div class="notice warn">${missingSchools(schools).length} מבתי הספר של ההתמחות עדיין לא ברשימה שהתלמידים בוחרים ממנה. <a href="#/admin/schools">להוספה</a></div>` : ""}
     ${pending.length ? `<div class="notice">יש ${pending.length} בוחנים שממתינים לאישור. <a href="#/admin/examiners">למעבר לאישור</a></div>` : ""}
     <div class="card"><h2>לפי בית ספר</h2><div class="table-wrap"><table class="grid">
       <tr><th>בית ספר</th><th>צוותים</th><th>הוגשו 5 יח"ל</th><th>הוגשו 3 יח"ל</th><th>טרם הוגשו</th><th>נבדקו</th><th>ציון ממוצע</th><th>בוחנים</th></tr>
@@ -126,38 +126,48 @@ function subsTab(body, { schools, subs }, session, again) {
 // ---------------- בוחנים ----------------
 function examiners(body, { schools, staff, pw }, session, again) {
   const sName = id => schools.find(s => s.id === id)?.name || "?";
-  const rows = staff.filter(isExaminerUser)
-    .sort((a, b) => (a.status === "pending" ? -1 : 0) - (b.status === "pending" ? -1 : 0) || String(a.displayName).localeCompare(String(b.displayName), "he"));
-  body.innerHTML = `<div class="card">
-    <p class="muted small">בוחנים נרשמים במסך הכניסה ("בוחן חדש? הרשמה"). כאן מאשרים אותם, רואים את פרטי הכניסה שלהם ומשייכים אותם לבתי ספר. מורה שקיבל "הרשאת בוחן" בתיק ההפקה מופיע גם הוא.</p>
-    <div class="table-wrap"><table class="grid">
-      <tr><th>שם</th><th>דוא"ל (שם משתמש)</th><th>סיסמה</th><th>טלפון</th><th>סוג</th><th>מצב</th><th>בתי ספר לבחינה</th><th>נרשם</th><th></th></tr>
-      ${rows.map(u => {
-        const [sl, sc] = STATUS_U[u.status] || [u.status, ""];
-        return `<tr class="${u.status === "pending" ? "row-pending" : ""}">
-          <td><b>${esc(u.displayName || u.name)}</b></td><td dir="ltr">${esc(u.email || "")}</td>
-          <td>${u.role === "examiner" ? (pw[u.id] ? `<button class="btn ghost sm pw" data-pw="${esc(pw[u.id])}">●●●●●●</button>` : `<span class="muted small">לא שמורה</span>`) : `<span class="muted small">מורה – לא נשמרת</span>`}</td>
-          <td dir="ltr" class="small">${esc(u.phone || "")}</td>
-          <td class="small">${u.role === "examiner" ? "בוחן" : "מורה + בוחן"}</td>
-          <td><span class="status ${sc}">${sl}</span></td>
-          <td class="small">${examIds(u).map(sName).map(esc).join(", ") || "—"}</td>
-          <td class="small">${esc(fmtDate(u.createdAt))}</td>
-          <td class="actions">
-            ${u.status !== "approved" ? `<button class="btn sm" data-approve="${esc(u.id)}">אישור ושיוך</button>` : `<button class="btn sm" data-schools="${esc(u.id)}">שיוך בתי ספר</button>`}
-            ${u.role === "examiner" && u.status === "approved" ? `<button class="btn ghost sm" data-block="${esc(u.id)}">חסימה</button>` : ""}
-            <button class="btn ghost sm" data-reset="${esc(u.email || "")}">שליחת קישור לאיפוס</button></td></tr>`;
-      }).join("") || `<tr><td colspan="9" class="muted">אין עדיין בוחנים.</td></tr>`}
-    </table></div></div>`;
+  const all = staff.filter(isExaminerUser).sort((a, b) => String(a.displayName).localeCompare(String(b.displayName), "he"));
+  const pending = all.filter(u => u.status === "pending");
+  const approved = all.filter(u => u.status === "approved");
+  const other = all.filter(u => u.status === "rejected" || u.status === "blocked");
+  const pwCell = u => u.role === "examiner"
+    ? (pw[u.id] ? `<button class="btn ghost sm pw" data-pw="${esc(pw[u.id])}">●●●●●●</button>` : `<span class="muted small">לא שמורה</span>`)
+    : `<span class="muted small">מורה – לא נשמרת</span>`;
+  const head = `<tr><th>שם</th><th>דוא"ל (שם משתמש)</th><th>סיסמה</th><th>טלפון</th><th>סוג</th>`;
+  const base = u => `<td><b>${esc(u.displayName || u.name)}</b></td><td dir="ltr">${esc(u.email || "")}</td><td>${pwCell(u)}</td>
+    <td dir="ltr" class="small">${esc(u.phone || "")}</td><td class="small">${u.role === "examiner" ? "בוחן" : "מורה + בוחן"}</td>`;
+  const resetBtn = u => `<button class="btn ghost sm" data-reset="${esc(u.email || "")}">קישור לאיפוס סיסמה</button>`;
+  body.innerHTML = `
+    <div class="card ${pending.length ? "" : "muted"}"><h2>⏳ ממתינים לאישור (${pending.length})</h2>
+      <p class="muted small">בוחנים נרשמים במסך הכניסה ("בוחן חדש? הרשמה"). מאשרים ומשייכים לבתי ספר, או דוחים את הבקשה.</p>
+      ${pending.length ? `<div class="table-wrap"><table class="grid">${head}<th>נרשם</th><th></th></tr>
+        ${pending.map(u => `<tr class="row-pending">${base(u)}<td class="small">${esc(fmtDate(u.createdAt))}</td>
+          <td class="actions"><button class="btn sm" data-approve="${esc(u.id)}">✓ אישור ושיוך</button>
+            <button class="btn warn sm" data-reject="${esc(u.id)}">✕ דחייה</button></td></tr>`).join("")}
+      </table></div>` : `<p class="muted">אין בקשות ממתינות.</p>`}</div>
+    <div class="card"><h2>✅ בוחנים מאושרים ושיוכם לבתי ספר (${approved.length})</h2>
+      ${approved.length ? `<div class="table-wrap"><table class="grid">${head}<th>בתי ספר לבחינה</th><th></th></tr>
+        ${approved.map(u => `<tr>${base(u)}
+          <td>${examIds(u).length ? examIds(u).map(id => `<span class="badge role-examiner">${esc(sName(id))}</span>`).join(" ") : `<span class="error small">לא שויך לבית ספר</span>`}</td>
+          <td class="actions"><button class="btn sm" data-schools="${esc(u.id)}">שינוי שיוך</button>
+            ${u.role === "examiner" ? `<button class="btn ghost sm" data-block="${esc(u.id)}">ביטול אישור</button>` : ""}${resetBtn(u)}</td></tr>`).join("")}
+      </table></div>` : `<p class="muted">אין עדיין בוחנים מאושרים.</p>`}
+      <p class="muted small">מורה שקיבל "הרשאת בוחן" בתיק ההפקה מופיע כאן כ"מורה + בוחן".</p></div>
+    ${other.length ? `<div class="card"><h2>⛔ נדחו או בוטלו (${other.length})</h2><div class="table-wrap"><table class="grid">${head}<th>מצב</th><th></th></tr>
+      ${other.map(u => `<tr>${base(u)}<td><span class="status st-returned">${u.status === "rejected" ? "נדחה" : "חסום"}</span></td>
+        <td class="actions"><button class="btn sm" data-approve="${esc(u.id)}">אישור ושיוך</button></td></tr>`).join("")}
+    </table></div></div>` : ""}`;
   const byId = id => staff.find(u => u.id === id);
   body.querySelectorAll("[data-pw]").forEach(b => b.onclick = () => { b.textContent = b.textContent.startsWith("●") ? b.dataset.pw : "●●●●●●"; });
   body.querySelectorAll("[data-approve],[data-schools]").forEach(b => b.onclick = () =>
     schoolsModal(byId(b.dataset.approve || b.dataset.schools), schools, session, again, !!b.dataset.approve));
-  body.querySelectorAll("[data-block]").forEach(b => b.onclick = async () => {
-    const u = byId(b.dataset.block);
-    if (!(await confirmBox(`לחסום את ${u.displayName}?`))) return;
-    try { await updateDoc(doc(db, "users", u.id), { status: "blocked" }); logAction(session.profile, "חסימת בוחן", u.displayName); again(); }
+  const setStatus = async (u, status, q, action) => {
+    if (!(await confirmBox(q))) return;
+    try { await updateDoc(doc(db, "users", u.id), { status }); logAction(session.profile, action, u.displayName); toast("עודכן"); again(); }
     catch (e) { toast(errMsg(e), "err"); }
-  });
+  };
+  body.querySelectorAll("[data-reject]").forEach(b => { const u = byId(b.dataset.reject); b.onclick = () => setStatus(u, "rejected", `לדחות את בקשת ההרשמה של ${u.displayName}?`, "דחיית בוחן"); });
+  body.querySelectorAll("[data-block]").forEach(b => { const u = byId(b.dataset.block); b.onclick = () => setStatus(u, "blocked", `לבטל את האישור של ${u.displayName}? הגישה שלו/ה תיחסם.`, "ביטול אישור בוחן"); });
   body.querySelectorAll("[data-reset]").forEach(b => b.onclick = async () => {
     if (!b.dataset.reset) return toast("אין כתובת דוא״ל", "err");
     try { await sendPasswordResetEmail(auth, b.dataset.reset); toast("נשלח קישור לאיפוס סיסמה ל-" + b.dataset.reset); }
@@ -211,5 +221,48 @@ function assign(body, { schools, staff, subs }, session, again) {
     const u = exs.find(x => x.id === b.dataset.rm);
     if (!(await confirmBox(`להסיר את ${u.displayName} מ${scName(b.dataset.sc)}?`))) return;
     setIds(u, examIds(u).filter(id => id !== b.dataset.sc), "הסרת בוחן מבית ספר", scName(b.dataset.sc));
+  });
+}
+
+// ---------------- בתי ספר (משותפים לשתי האפליקציות) ----------------
+const missingSchools = schools => {
+  const have = new Set(schools.map(s => normSchool(s.name)));
+  return SPECIALIZATION_SCHOOLS.filter(n => !have.has(normSchool(n)));
+};
+
+async function schoolsTab(body, { schools }, session, again) {
+  const projects = await list(collection(db, "projects")).catch(() => []);
+  const spec = new Set(SPECIALIZATION_SCHOOLS.map(normSchool));
+  const miss = missingSchools(schools);
+  body.innerHTML = `
+    ${miss.length ? `<div class="card"><h2>בתי הספר של ההתמחות</h2>
+      <p>${miss.length} מתוך ${SPECIALIZATION_SCHOOLS.length} בתי הספר עדיין לא ברשימה: <span class="small">${miss.map(esc).join(" · ")}</span></p>
+      <button class="btn" id="scSpec">+ הוספת ${miss.length} בתי הספר החסרים</button></div>` : `<div class="notice ok">כל ${SPECIALIZATION_SCHOOLS.length} בתי הספר של ההתמחות נמצאים ברשימה.</div>`}
+    <div class="card"><h2>הרשימה שהתלמידים בוחרים ממנה (${schools.length})</h2>
+      <p class="muted small">זו אותה רשימה בשתי האפליקציות (תיק ההפקה והגשות). אפשר למחוק רק בית ספר שאין בו צוותים.</p>
+      <div class="row wrap"><input id="scName" placeholder="שם בית ספר נוסף" maxlength="80"><button class="btn ghost" id="scAdd">+ הוספה</button></div>
+      <ul class="plain list">${schools.map(s => {
+        const n = projects.filter(p => p.schoolId === s.id).length;
+        return `<li class="row between"><span><b>${esc(s.name)}</b> <span class="muted small">${n} צוותים${spec.has(normSchool(s.name)) ? "" : " · לא ברשימת ההתמחות"}</span></span>
+          ${n ? "" : `<button class="btn ghost sm" data-del="${esc(s.id)}" data-name="${esc(s.name)}">מחיקה</button>`}</li>`;
+      }).join("")}</ul></div>`;
+  const add = async names => {
+    try {
+      for (const name of names) await addDoc(collection(db, "schools"), { name, createdAt: serverTimestamp() });
+      logAction(session.profile, "הוספת בתי ספר", names.join(", "));
+      toast(`נוספו ${names.length} בתי ספר`); again();
+    } catch (e) { toast(errMsg(e), "err"); }
+  };
+  $("#scSpec")?.addEventListener("click", e => { e.target.disabled = true; add(miss); });
+  $("#scAdd").onclick = () => {
+    const name = normSchool($("#scName").value);
+    if (!name) return;
+    if (schools.some(s => normSchool(s.name) === name)) return toast("בית הספר כבר ברשימה", "err");
+    add([name]);
+  };
+  body.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!(await confirmBox(`למחוק את ${b.dataset.name} מהרשימה?`))) return;
+    try { await deleteDoc(doc(db, "schools", b.dataset.del)); logAction(session.profile, "מחיקת בית ספר", b.dataset.name); again(); }
+    catch (e) { toast(errMsg(e), "err"); }
   });
 }

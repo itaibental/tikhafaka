@@ -15,6 +15,7 @@ async function loadSchools() {
 }
 
 export async function renderLogin(view) {
+  schoolsCache = null; // רשימה עדכנית בכל כניסה למסך (למשל אחרי שהמנהל הוסיף בתי ספר)
   view.innerHTML = `
     <section class="hero">
       <h1>📁 ${esc(APP_TITLE)}</h1>

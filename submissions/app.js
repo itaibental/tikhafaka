@@ -50,8 +50,8 @@ export async function route() {
 
   if ((p.role === "teacher" || p.role === "examiner") && p.status !== "approved") {
     view.innerHTML = `<div class="card center narrow">
-      <h2>${p.status === "blocked" ? "החשבון חסום" : "הבקשה שלך ממתינה לאישור"}</h2>
-      <p>${p.role === "examiner" ? "המנהל יאשר את החשבון וישייך אותך לבתי הספר שבהם תבחן/י." : "המנהל יאשר את החשבון ויפתח לך גישה."} אחרי האישור – רעננו את הדף.</p>
+      <h2>${p.status === "blocked" ? "החשבון חסום" : p.status === "rejected" ? "בקשת ההרשמה לא אושרה" : "הבקשה שלך ממתינה לאישור"}</h2>
+      ${p.status === "rejected" ? `<p>לפרטים פנו למנהל המערכת.</p>` : `<p>${p.role === "examiner" ? "המנהל יאשר את החשבון וישייך אותך לבתי הספר שבהם תבחן/י." : "המנהל יאשר את החשבון ויפתח לך גישה."} אחרי האישור – רעננו את הדף.</p>`}
       <button class="btn" onclick="location.reload()">רענון</button></div>`;
     return;
   }

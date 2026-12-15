@@ -10,7 +10,7 @@ const TABS = [
   ["projects", "כל הפרויקטים"], ["logs", "יומן פעילות"]
 ];
 const ROLE = { teacher: "מורה", examiner: "בוחן", admin: "מנהל" };
-const STATUS = { pending: "ממתין", approved: "פעיל", blocked: "חסום" };
+const STATUS = { pending: "ממתין", approved: "פעיל", blocked: "חסום", rejected: "נדחה" };
 
 export async function renderAdmin(view, session, parts) {
   const tab = parts[1] || "overview";
