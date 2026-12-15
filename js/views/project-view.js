@@ -1,14 +1,14 @@
 import {
   db, doc, setDoc, addDoc, collection, query, orderBy, list, getOne, serverTimestamp, updateDoc, logAction
-} from "../firebase.js?v=20261210g";
-import { sectionById, RUBRIC, COMPONENTS, MIN_HIGHLIGHTS } from "../data.js?v=20261210g";
-import { esc, $, $$, toast, errMsg, nl2br, modal, fmtDate } from "../ui.js?v=20261210g";
+} from "../firebase.js?v=20261215a";
+import { sectionById, RUBRIC, COMPONENTS, MIN_HIGHLIGHTS } from "../data.js?v=20261215a";
+import { esc, $, $$, toast, errMsg, nl2br, modal, fmtDate } from "../ui.js?v=20261215a";
 import {
   PARTS, sectionsFor, isUnits5, unitsLabel, statusOf, statusBadge, progressOf, stageOf, dataOf,
   renderSectionHtml, progressScaleHtml, oldPortfolioHtml, renderEpisodeHtml, renderResearchHtml, summaryHtml, commentsHtml, makeSaver, fillPanelHtml
-} from "../portfolio.js?v=20261210g";
-import { openTeamPasswordModal } from "./admin.js?v=20261210g";
-import { canExamine, examSchoolsOf } from "../roles.js?v=20261210g";
+} from "../portfolio.js?v=20261215a";
+import { openTeamPasswordModal } from "./admin.js?v=20261215a";
+import { canExamine, examSchoolsOf } from "../roles.js?v=20261215a";
 
 export async function renderProjectView(view, session, tid) {
   const parts = location.hash.replace(/^#\/?/, "").split("?")[0].split("/").filter(Boolean); // view/tid/...

@@ -2,13 +2,14 @@
 import {
   auth, db, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail,
   doc, collection, query, where, writeBatch, list, serverTimestamp, logAction
-} from "../../js/firebase.js?v=20261210g";
-import { TEAM_EMAIL_DOMAIN, ADMIN_EMAIL } from "../../js/config.js?v=20261210g";
-import { esc, $, toast, errMsg } from "../../js/ui.js?v=20261210g";
-import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261210g";
-import { session, refreshSession, APP_TITLE } from "../app.js?v=20261210g";
+} from "../../js/firebase.js?v=20261215a";
+import { TEAM_EMAIL_DOMAIN, ADMIN_EMAIL } from "../../js/config.js?v=20261215a";
+import { esc, $, toast, errMsg } from "../../js/ui.js?v=20261215a";
+import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261215a";
+import { session, refreshSession, APP_TITLE } from "../app.js?v=20261215a";
 
 let schoolsCache = null;
+let paneToken = 0;
 async function loadSchools() {
   if (!schoolsCache) schoolsCache = (await list(collection(db, "schools"))).sort((a, b) => a.name.localeCompare(b.name, "he"));
   return schoolsCache;
@@ -40,7 +41,9 @@ async function studentsPane() {
   const body = $("#loginBody");
   body.innerHTML = `<p class="muted">טוען בתי ספר...</p>`;
   let schools;
+  const token = ++paneToken;
   try { schools = await loadSchools(); } catch (e) { body.innerHTML = `<p class="error">${esc(errMsg(e))}</p>`; return; }
+  if (token !== paneToken) return; // בינתיים עברו ללשונית אחרת
   if (!schools.length) { body.innerHTML = `<p class="muted">עדיין לא הוגדרו בתי ספר.</p>`; return; }
   body.innerHTML = `
     <p class="muted small">נכנסים עם אותו צוות ואותה סיסמה של תיק ההפקה הדיגיטלי.</p>
@@ -134,6 +137,7 @@ async function createTeam(schoolId) {
 
 // ---------------- מורים, בוחנים ומנהל ----------------
 function staffPane() {
+  paneToken++;
   const body = $("#loginBody");
   body.innerHTML = `
     <label>דוא"ל <input type="email" id="eMail" autocomplete="username"></label>
@@ -141,9 +145,8 @@ function staffPane() {
     <button class="btn full" id="eLogin">כניסה</button>
     <div class="row between small">
       <a href="#" id="eForgot">שכחתי סיסמה</a>
-      <a href="#" id="eExaminer">בוחן חדש? הרשמה</a>
     </div>
-    <p class="muted small">מורה חדש? בקשת פתיחת חשבון נשלחת מ<a href="../">תיק ההפקה הדיגיטלי</a>, ואותו חשבון עובד גם כאן.</p>
+    <p class="small"><a href="#" id="eTeacher">מורה חדש? הרשמה</a></p>
     <hr><button class="btn ghost full" id="eAdmin">🔐 כניסת מנהל</button>`;
   $("#eAdmin").onclick = adminPane;
   $("#ePass").onkeydown = e => { if (e.key === "Enter") $("#eLogin").click(); };
@@ -158,44 +161,50 @@ function staffPane() {
     try { await sendPasswordResetEmail(auth, email); toast("נשלח דוא״ל לאיפוס סיסמה"); }
     catch (err) { toast(errMsg(err), "err"); }
   };
-  $("#eExaminer").onclick = e => { e.preventDefault(); examinerPane(); };
+  $("#eTeacher").onclick = e => { e.preventDefault(); teacherPane(); };
 }
 
-function examinerPane() {
+async function teacherPane() {
   const body = $("#loginBody");
+  const token = ++paneToken;
+  const schools = await loadSchools().catch(() => []);
+  if (token !== paneToken) return;
   body.innerHTML = `
-    <h3>📝 הרשמת בוחן</h3>
-    <p class="muted small">אחרי ההרשמה המנהל יאשר את החשבון וישייך אותך לבתי הספר שבהם תבחן/י.</p>
-    <label>שם מלא <input id="xName" maxlength="60"></label>
-    <label>דוא"ל <input type="email" id="xMail" autocomplete="username"></label>
-    <label>טלפון (לא חובה) <input type="tel" id="xPhone" maxlength="20"></label>
-    <label>סיסמה (לפחות 6 תווים) <input type="password" id="xPass" autocomplete="new-password"></label>
-    <label>הקלידו שוב את הסיסמה <input type="password" id="xPass2" autocomplete="new-password"></label>
+    <h3>👩‍🏫 הרשמת מורה</h3>
+    <p class="muted small">אחרי ההרשמה המנהל יאשר את החשבון. אותו חשבון עובד גם בתיק ההפקה הדיגיטלי.</p>
     <p class="notice small">הסיסמה גלויה למנהל המערכת. אל תשתמשו בסיסמה שיש לכם באתרים אחרים.</p>
-    <button class="btn full" id="xSend">הרשמה</button>
-    <a href="#" id="xBack" class="small">חזרה לכניסה</a>`;
-  $("#xBack").onclick = e => { e.preventDefault(); staffPane(); };
-  $("#xSend").onclick = async () => {
-    const name = cleanName($("#xName").value), email = $("#xMail").value.trim(), phone = $("#xPhone").value.trim();
-    const pass = $("#xPass").value;
+    <label>שם מלא <input id="tName" maxlength="60"></label>
+    <label>בית הספר
+      <select id="tSchool"><option value="">בחרו בית ספר</option>
+        ${schools.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}
+      </select></label>
+    <label>דוא"ל (שם המשתמש) <input type="email" id="tMail" autocomplete="username"></label>
+    <label>סיסמה (לפחות 6 תווים) <input type="password" id="tPass" autocomplete="new-password"></label>
+    <label>הקלידו שוב את הסיסמה <input type="password" id="tPass2" autocomplete="new-password"></label>
+    <button class="btn full" id="tSend">הרשמה</button>
+    <a href="#" id="tBack" class="small">חזרה לכניסה</a>`;
+  $("#tBack").onclick = e => { e.preventDefault(); staffPane(); };
+  $("#tSend").onclick = async () => {
+    const name = cleanName($("#tName").value), email = $("#tMail").value.trim(), schoolId = $("#tSchool").value, pass = $("#tPass").value;
     if (!isFullName(name)) return toast("כתבו שם מלא – שם פרטי ושם משפחה", "err");
+    if (!schoolId) return toast("בחרו בית ספר", "err");
     if (!email) return toast("הזינו כתובת דוא״ל", "err");
     if (pass.length < 6) return toast("הסיסמה חייבת להכיל לפחות 6 תווים", "err");
-    if (pass !== $("#xPass2").value) return toast("הסיסמאות אינן זהות", "err");
-    const btn = $("#xSend"); btn.disabled = true;
+    if (pass !== $("#tPass2").value) return toast("הסיסמאות אינן זהות", "err");
+    const btn = $("#tSend"); btn.disabled = true;
     session.registering = true;
     try {
       const cred = await createUserWithEmailAndPassword(auth, email, pass);
       const batch = writeBatch(db);
       batch.set(doc(db, "users", cred.user.uid), {
-        role: "examiner", status: "pending", name, displayName: name, email, phone,
-        schoolIds: [], createdVia: "submissions", createdAt: serverTimestamp()
+        role: "teacher", status: "pending", name, displayName: name, email,
+        schoolIds: [schoolId], createdVia: "submissions", createdAt: serverTimestamp()
       });
       batch.set(doc(db, "staffSecrets", cred.user.uid), { email, password: pass, name, updatedAt: serverTimestamp() });
       await batch.commit();
       session.registering = false;
       await refreshSession();
-      logAction(session.profile, "הרשמת בוחן", name);
+      logAction(session.profile, "הרשמת מורה", name);
       toast("ההרשמה נשלחה – ממתינה לאישור המנהל");
     } catch (e) {
       session.registering = false;

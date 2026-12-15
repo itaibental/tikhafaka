@@ -1,11 +1,11 @@
 import {
   auth, db, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail,
   doc, collection, query, where, orderBy, writeBatch, setDoc, serverTimestamp, list, getOne, logAction
-} from "../firebase.js?v=20261210g";
-import { TEAM_EMAIL_DOMAIN, APP_NAME, ADMIN_EMAIL } from "../config.js?v=20261210g";
-import { esc, $, toast, errMsg } from "../ui.js?v=20261210g";
-import { session, refreshSession } from "../app.js?v=20261210g";
-import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261210g";
+} from "../firebase.js?v=20261215a";
+import { TEAM_EMAIL_DOMAIN, APP_NAME, ADMIN_EMAIL } from "../config.js?v=20261215a";
+import { esc, $, toast, errMsg } from "../ui.js?v=20261215a";
+import { session, refreshSession } from "../app.js?v=20261215a";
+import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261215a";
 
 let schoolsCache = null;
 async function loadSchools() {
@@ -251,6 +251,8 @@ async function requestPane() {
         role: "teacher", status: "pending", name, displayName: name, email,
         schoolIds: [schoolId], createdAt: serverTimestamp()
       });
+      // עותק סיסמה למנהל (מוצג באפליקציית ההגשות, מנהל ← מורים)
+      await setDoc(doc(db, "staffSecrets", cred.user.uid), { email, password: pass, name, updatedAt: serverTimestamp() }).catch(e => console.warn(e));
       let coMsg = "";
       if (co.email) {
         try { await registerCoTeacher(co, cred.user.uid, name, [schoolId]); coMsg = "co"; }

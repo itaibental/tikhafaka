@@ -1,12 +1,12 @@
 // ===== החשבון שלי: שינוי סיסמה (בוחן – מתעדכן גם העותק שהמנהל רואה) =====
 import {
   auth, db, doc, setDoc, serverTimestamp, updatePassword, EmailAuthProvider, reauthenticateWithCredential, logAction
-} from "../../js/firebase.js?v=20261210g";
-import { modal, toast, errMsg } from "../../js/ui.js?v=20261210g";
+} from "../../js/firebase.js?v=20261215a";
+import { modal, toast, errMsg } from "../../js/ui.js?v=20261215a";
 
 export function openAccountModal(session) {
   const p = session.profile;
-  const visible = p.role === "team" ? "הסיסמה גלויה למורה ולמנהל." : p.role === "examiner" ? "הסיסמה גלויה למנהל המערכת." : "";
+  const visible = p.role === "team" ? "הסיסמה גלויה למורה ולמנהל." : (p.role === "examiner" || p.role === "teacher") ? "הסיסמה גלויה למנהל המערכת." : "";
   const m = modal("החשבון שלי", `
     <h4>שינוי סיסמה</h4>
     <label>סיסמה נוכחית <input type="password" id="curPass"></label>
@@ -21,7 +21,7 @@ export function openAccountModal(session) {
       await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, cur));
       await updatePassword(u, np);
       if (p.role === "team") await setDoc(doc(db, "secrets", u.uid), { password: np }, { merge: true });
-      if (p.role === "examiner") await setDoc(doc(db, "staffSecrets", u.uid), { password: np, email: u.email, updatedAt: serverTimestamp() }, { merge: true });
+      if (p.role === "examiner" || p.role === "teacher") await setDoc(doc(db, "staffSecrets", u.uid), { password: np, email: u.email, updatedAt: serverTimestamp() }, { merge: true });
       logAction(p, "שינוי סיסמה");
       toast("הסיסמה עודכנה");
       m.close();

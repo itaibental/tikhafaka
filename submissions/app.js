@@ -1,14 +1,14 @@
 // ===== אפליקציית הגשת פרויקטים ושיפוט – ניתוב והתחברות =====
 // משתמשת באותו פרויקט Firebase, באותם משתמשים ובאותם בתי ספר של תיק ההפקה (התיקייה הראשית).
-import { auth, db, onAuthStateChanged, signOut, doc, getDoc, configMissing } from "../js/firebase.js?v=20261210g";
-import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "../js/ui.js?v=20261210g";
-import { canExamine } from "../js/roles.js?v=20261210g";
-import { renderLogin } from "./views/login.js?v=20261210g";
-import { renderTeam } from "./views/team.js?v=20261210g";
-import { renderTeacher } from "./views/teacher.js?v=20261210g";
-import { renderExaminer } from "./views/examiner.js?v=20261210g";
-import { renderAdmin } from "./views/admin.js?v=20261210g";
-import { openAccountModal } from "./views/account.js?v=20261210g";
+import { auth, db, onAuthStateChanged, signOut, doc, getDoc, getOne, configMissing } from "../js/firebase.js?v=20261215a";
+import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "../js/ui.js?v=20261215a";
+import { canExamine } from "../js/roles.js?v=20261215a";
+import { renderLogin } from "./views/login.js?v=20261215a";
+import { renderTeam } from "./views/team.js?v=20261215a";
+import { renderTeacher } from "./views/teacher.js?v=20261215a";
+import { renderExaminer } from "./views/examiner.js?v=20261215a";
+import { renderAdmin } from "./views/admin.js?v=20261215a";
+import { openAccountModal } from "./views/account.js?v=20261215a";
 
 export const APP_TITLE = "הגשת פרויקטים ושיפוט";
 export const session = { user: null, profile: null };
@@ -63,13 +63,30 @@ export async function route() {
         if (parts[0] === "exam" && canExamine(p)) return await renderExaminer(view, session, parts);
         return await renderTeacher(view, session, parts);
       case "examiner": return await renderExaminer(view, session, parts);
-      case "admin": return await renderAdmin(view, session, parts);
+      case "admin":
+        if (parts[0] === "as" && parts[1]) return await renderAs(view, parts[1], parts[2]);
+        return await renderAdmin(view, session, parts);
       default: view.innerHTML = `<div class="card">תפקיד לא מוכר.</div>`;
     }
   } catch (e) {
     console.error(e);
     view.innerHTML = `<div class="card error">אירעה שגיאה בטעינת הדף: ${esc(e.message || e)}</div>`;
   }
+}
+
+/** מנהל נכנס לדשבורד של מורה או בוחן: אותו מסך, עם הנתונים שלהם (הקריאה והכתיבה בהרשאות המנהל) */
+async function renderAs(view, uid, sub) {
+  const u = await getOne("users", uid);
+  if (!u || !["teacher", "examiner"].includes(u.role)) { view.innerHTML = `<div class="card">המשתמש לא נמצא.</div>`; return; }
+  const profile = { ...u, _base: `#/as/${uid}` };
+  const as = { user: session.user, profile };
+  const banner = `<div class="notice warn row between"><span>👁 את/ה צופה בדשבורד של <b>${esc(u.displayName || u.name)}</b> (${u.role === "examiner" ? "בוחן" : "מורה"}). פעולות שתבצע/י כאן יירשמו בשם המנהל.</span>
+    <a class="btn sm" href="#/admin/${u.role === "examiner" ? "examiners" : "teachers"}">חזרה לניהול</a></div>`;
+  view.innerHTML = banner;
+  const holder = document.createElement("div");
+  view.appendChild(holder);
+  if (u.role === "examiner" || (sub === "exam" && canExamine(u))) await renderExaminer(holder, as);
+  else await renderTeacher(holder, as);
 }
 
 /** טוען מחדש את הפרופיל (למשל מיד אחרי הרשמה) */

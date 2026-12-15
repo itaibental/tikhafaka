@@ -1,5 +1,5 @@
 // ===== יצירת צוות תלמידים – משותף להרשמה עצמית ולהוספה על ידי המורה =====
-import { doc, serverTimestamp, createTeamAccount } from "./firebase.js?v=20261210g";
+import { doc, serverTimestamp, createTeamAccount } from "./firebase.js?v=20261215a";
 
 export const isFullName = s => String(s || "").trim().split(/\s+/).filter(w => w.length > 1).length >= 2;
 export const cleanName = s => String(s || "").trim().replace(/\s+/g, " ");
@@ -50,5 +50,6 @@ export async function registerCoTeacher(co, leadUid, leadName, schoolIds) {
       role: "teacher", status: "pending", name: co.name, displayName: co.name, email: co.email,
       schoolIds, requestedLeadUid: leadUid, requestedLeadName: leadName, createdAt: serverTimestamp()
     });
+    batch.set(doc(db2, "staffSecrets", uid), { email: co.email, password: co.password, name: co.name, updatedAt: serverTimestamp() });
   });
 }

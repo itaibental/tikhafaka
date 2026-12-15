@@ -34,8 +34,14 @@ service cloud.firestore {
     }
 
     // ---------- פרופילי משתמשים ----------
+    // בתי הספר שבהם המשתמש בוחן
+    function examSchools() { return me().role == 'examiner' ? me().schoolIds : me().get('examSchoolIds', []); }
+    function isAnyExaminer() { return isStaff('examiner') || (isStaff('teacher') && me().get('examiner', false) == true); }
+
     match /users/{uid} {
-      allow read: if uidIs(uid) || isAdmin();
+      // בוחן רואה את פרופילי המורים של בתי הספר שבתחום שיפוטו (שם ודוא"ל, בלי סיסמאות)
+      allow read: if uidIs(uid) || isAdmin()
+        || (resource.data.role == 'teacher' && isAnyExaminer() && resource.data.schoolIds.hasAny(examSchools()));
       allow create: if uidIs(uid) && (
         (request.resource.data.role == 'teacher' && request.resource.data.status == 'pending'
             && !request.resource.data.keys().hasAny(['examiner', 'examSchoolIds']))

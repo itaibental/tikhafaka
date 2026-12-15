@@ -1,5 +1,5 @@
 // ===== נתונים וכלים משותפים לאפליקציית ההגשות והשיפוט =====
-import { esc } from "../js/ui.js?v=20261210g";
+import { esc, nl2br, spotifyEmbed } from "../js/ui.js?v=20261215a";
 
 /** השדות של טופס ההגשה. required: חובה לפני הגשה */
 export const FIELDS = [
@@ -77,3 +77,18 @@ export const SPECIALIZATION_SCHOOLS = [
 ];
 /** השוואת שמות בתי ספר בלי רווחים כפולים וגרשיים שונים */
 export const normSchool = n => String(n || "").trim().replace(/\s+/g, " ").replace(/[׳`’]/g, "'").replace(/[״“”]/g, '"');
+
+/** קישור לתיק ההפקה הדיגיטלי המלא של הצוות (באפליקציה הראשית) */
+export const portfolioAppLink = teamUid => teamUid
+  ? `<a class="btn ghost sm" href="../#/view/${esc(teamUid)}" target="_blank" rel="noopener">📖 תיק ההפקה הדיגיטלי המלא</a>` : "";
+
+/** פרטי ההגשה – משותף למורה, לבוחן ולמנהל */
+export function submissionDetails(s) {
+  const emb = spotifyEmbed(s.spotifyUrl);
+  return `<p>${unitsPill(s.units)} · ${esc(s.schoolName || "")}</p>
+    <p><b>תלמידים:</b> ${esc((s.members || []).join(", "))}</p>
+    <p><b>שם הפרויקט:</b> ${esc(s.projectName || "—")}</p>
+    <p><b>נושא:</b> ${nl2br(s.topic || "—")}</p>
+    <p>${linkCell(s)} ${portfolioAppLink(s.teamUid || s.id)}</p>
+    ${emb ? `<iframe src="${esc(emb)}" width="100%" height="152" frameborder="0" allow="encrypted-media" loading="lazy" style="border-radius:12px"></iframe>` : ""}`;
+}
