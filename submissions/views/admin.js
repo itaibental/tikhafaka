@@ -1,11 +1,11 @@
 // ===== מנהל: תמונת מצב, כל ההגשות והציונים, בוחנים ושיוך לבתי ספר =====
 import {
   db, auth, collection, query, where, list, doc, addDoc, updateDoc, deleteDoc, serverTimestamp, sendPasswordResetEmail, logAction, createTeamAccount
-} from "../../js/firebase.js?v=20261215c";
-import { esc, nl2br, $, toast, errMsg, modal, confirmBox, fmtDate, randomPassword } from "../../js/ui.js?v=20261215c";
-import { isFullName, cleanName } from "../../js/teams.js?v=20261215c";
-import { unitsPill, byUnits, linkCell, sortByName, bindFilters, statusBadge, missingOf, SPECIALIZATION_SCHOOLS, normSchool, sameSchool, submissionDetails } from "../common.js?v=20261215c";
-import { editSubmission, returnSubmission, stateOf } from "./teacher.js?v=20261215c";
+} from "../../js/firebase.js?v=20261215d";
+import { esc, nl2br, $, toast, errMsg, modal, confirmBox, fmtDate, randomPassword } from "../../js/ui.js?v=20261215d";
+import { isFullName, cleanName } from "../../js/teams.js?v=20261215d";
+import { unitsPill, byUnits, linkCell, sortByName, bindFilters, statusBadge, missingOf, SPECIALIZATION_SCHOOLS, normSchool, sameSchool, submissionDetails } from "../common.js?v=20261215d";
+import { editSubmission, returnSubmission, stateOf } from "./teacher.js?v=20261215d";
 
 const TABS = [["overview", "תמונת מצב"], ["subs", "כל ההגשות והציונים"], ["teachers", "מורים"], ["examiners", "בוחנים"], ["assign", "שיוך בוחנים לבתי ספר"], ["schools", "בתי ספר"]];
 
@@ -164,8 +164,39 @@ function addStaffModal(role, schools, session, after) {
       logAction(session.profile, `הוספת ${label}`, name);
       toast(`ה${label} נוצר/ה. שם משתמש: ${email} · סיסמה: ${password}`);
       m.close(); after();
+      if (role === "teacher") approvalMailModal({ displayName: name, email });
     } catch (e) { toast(errMsg(e), "err"); btn.disabled = false; }
   };
+}
+
+// ---------------- מייל אישור למורה ----------------
+const APPROVAL_SUBJECT = "אישור הצטרפות – אפליקציית צירוף תיקי ההפקה, הפקות פודקסטים";
+const approvalBody = u => `שלום ${u.displayName || u.name || ""},
+
+בקשתך לצרוף לאפליקציית צרוף תיקי ההפקה בהתמחות הפקות פודקסטים התקבלה בהצלחה.
+התחבר/י למערכת להמשך העלאת התיקים
+שימ/י לב שנרשמת גם בשילובית וגם במערכת הבגרויות של משרד החינוך
+
+כניסה למערכת: ${location.origin}${location.pathname}
+שם המשתמש: ${u.email || ""}`;
+
+/** אחרי אישור מורה: פותח מייל מוכן לשליחה מהחשבון של המנהל (Gmail או תוכנת הדואר) */
+function approvalMailModal(u) {
+  if (!u?.email) return toast("אין למורה כתובת דוא״ל", "err");
+  const body = approvalBody(u);
+  const enc = encodeURIComponent;
+  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${enc(u.email)}&su=${enc(APPROVAL_SUBJECT)}&body=${enc(body)}`;
+  const mailto = `mailto:${u.email}?subject=${enc(APPROVAL_SUBJECT)}&body=${enc(body)}`;
+  const m = modal(`מייל אישור ל${u.displayName || ""}`, `
+    <p class="muted small">המייל יישלח מחשבון הדואר שלך. בודקים את הנוסח ולוחצים "שליחה" בחלון הדואר שנפתח.</p>
+    <p><b>אל:</b> <span dir="ltr">${esc(u.email)}</span><br><b>נושא:</b> ${esc(APPROVAL_SUBJECT)}</p>
+    <div class="review-item">${nl2br(body)}</div>
+    <div class="row wrap end">
+      <button class="btn ghost" id="amCopy">העתקת הנוסח</button>
+      <a class="btn ghost" href="${esc(mailto)}" id="amMailto">פתיחה בתוכנת הדואר</a>
+      <a class="btn" href="${esc(gmail)}" target="_blank" rel="noopener" id="amGmail">פתיחה ב-Gmail</a>
+    </div>`);
+  m.querySelector("#amCopy").onclick = () => navigator.clipboard.writeText(body).then(() => toast("הנוסח הועתק"), () => toast("ההעתקה נכשלה", "err"));
 }
 
 // ---------------- מורים ----------------
@@ -184,7 +215,7 @@ function teachers(body, { schools, staff, pw }, session, again) {
         <td dir="ltr">${esc(u.email || "")}</td><td>${pwCell(pw, u)}</td><td>${(u.schoolIds || []).map(sName).map(esc).join(", ") || "—"}</td>
         <td class="small">${esc(fmtDate(u.createdAt))}</td>
         <td class="actions">${gi === 1
-          ? `<a class="btn sm" href="#/as/${esc(u.id)}">כניסה לדשבורד</a> <button class="btn ghost sm" data-tblock="${esc(u.id)}">ביטול אישור</button>`
+          ? `<a class="btn sm" href="#/as/${esc(u.id)}">כניסה לדשבורד</a> <button class="btn ghost sm" data-tmail="${esc(u.id)}">✉ מייל אישור</button> <button class="btn ghost sm" data-tblock="${esc(u.id)}">ביטול אישור</button>`
           : `<button class="btn sm" data-tok="${esc(u.id)}">✓ אישור</button>${gi === 0 ? `<button class="btn warn sm" data-trej="${esc(u.id)}">✕ דחייה</button>` : ""}`}
           <button class="btn ghost sm" data-reset="${esc(u.email || "")}">קישור לאיפוס סיסמה</button></td></tr>`).join("")}
     </table></div>` : `<p class="muted">אין.</p>`}</div>`).join("") + `<div class="card"><button class="btn" id="addStaff">+ הוספת מורה ידנית</button></div>`;
@@ -194,9 +225,12 @@ function teachers(body, { schools, staff, pw }, session, again) {
   const setStatus = async (u, status, q, action) => {
     if (q && !(await confirmBox(q))) return;
     if (status === "approved" && !(u.schoolIds || []).length) return toast("למורה לא נבחר בית ספר. אפשר לשייך בתיק ההפקה (משתמשים והרשאות)", "err");
-    try { await updateDoc(doc(db, "users", u.id), { status }); logAction(session.profile, action, u.displayName); toast("עודכן"); again(); }
-    catch (e) { toast(errMsg(e), "err"); }
+    try {
+      await updateDoc(doc(db, "users", u.id), { status }); logAction(session.profile, action, u.displayName); toast("עודכן"); again();
+      if (status === "approved") approvalMailModal(u);
+    } catch (e) { toast(errMsg(e), "err"); }
   };
+  body.querySelectorAll("[data-tmail]").forEach(b => { b.onclick = () => approvalMailModal(byId(b.dataset.tmail)); });
   body.querySelectorAll("[data-tok]").forEach(b => { const u = byId(b.dataset.tok); b.onclick = () => setStatus(u, "approved", null, "אישור מורה"); });
   body.querySelectorAll("[data-trej]").forEach(b => { const u = byId(b.dataset.trej); b.onclick = () => setStatus(u, "rejected", `לדחות את בקשת ההרשמה של ${u.displayName}?`, "דחיית מורה"); });
   body.querySelectorAll("[data-tblock]").forEach(b => { const u = byId(b.dataset.tblock); b.onclick = () => setStatus(u, "blocked", `לבטל את האישור של ${u.displayName}? הגישה שלו/ה תיחסם.`, "ביטול אישור מורה"); });
