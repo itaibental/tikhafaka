@@ -1,11 +1,11 @@
 import {
   auth, db, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail,
   doc, collection, query, where, orderBy, writeBatch, setDoc, serverTimestamp, list, getOne, logAction
-} from "../firebase.js?v=20261215c";
-import { TEAM_EMAIL_DOMAIN, APP_NAME, ADMIN_EMAIL } from "../config.js?v=20261215c";
-import { esc, $, toast, errMsg } from "../ui.js?v=20261215c";
-import { session, refreshSession } from "../app.js?v=20261215c";
-import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261215c";
+} from "../firebase.js?v=20261215d";
+import { TEAM_EMAIL_DOMAIN, APP_NAME, ADMIN_EMAIL } from "../config.js?v=20261215d";
+import { esc, $, toast, errMsg } from "../ui.js?v=20261215d";
+import { session, refreshSession } from "../app.js?v=20261215d";
+import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261215d";
 
 let schoolsCache = null;
 async function loadSchools() {

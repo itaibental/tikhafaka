@@ -1,8 +1,8 @@
-import { db, collection, query, where, list, getOne } from "../firebase.js?v=20261215c";
-import { esc, $, $$ } from "../ui.js?v=20261215c";
-import { progressOf, dataOf, isUnits5 } from "../portfolio.js?v=20261215c";
-import { examSchoolsOf } from "../roles.js?v=20261215c";
-import { staffTabs } from "./teacher.js?v=20261215c";
+import { db, collection, query, where, list, getOne } from "../firebase.js?v=20261215d";
+import { esc, $, $$ } from "../ui.js?v=20261215d";
+import { progressOf, dataOf, isUnits5 } from "../portfolio.js?v=20261215d";
+import { examSchoolsOf } from "../roles.js?v=20261215d";
+import { staffTabs } from "./teacher.js?v=20261215d";
 
 export async function renderExaminer(view, session) {
   const me = session.profile;

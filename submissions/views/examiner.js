@@ -1,9 +1,9 @@
 // ===== דשבורד בוחן: כל הפרויקטים שהוגשו בבתי הספר שהמנהל שייך אליו, משוב וציון =====
-import { db, collection, query, where, list, getOne, doc, setDoc, serverTimestamp, logAction } from "../../js/firebase.js?v=20261215c";
-import { esc, $, toast, errMsg, modal, fmtDate, tracked } from "../../js/ui.js?v=20261215c";
-import { examSchoolsOf } from "../../js/roles.js?v=20261215c";
-import { unitsPill, byUnits, linkCell, sortByName, bindFilters, statusBadge, submissionDetails } from "../common.js?v=20261215c";
-import { staffTabs, loadSchoolTeams } from "./teacher.js?v=20261215c";
+import { db, collection, query, where, list, getOne, doc, setDoc, serverTimestamp, logAction } from "../../js/firebase.js?v=20261215d";
+import { esc, $, toast, errMsg, modal, fmtDate, tracked } from "../../js/ui.js?v=20261215d";
+import { examSchoolsOf } from "../../js/roles.js?v=20261215d";
+import { unitsPill, byUnits, linkCell, sortByName, bindFilters, statusBadge, submissionDetails } from "../common.js?v=20261215d";
+import { staffTabs, loadSchoolTeams } from "./teacher.js?v=20261215d";
 
 export async function renderExaminer(view, session) {
   const me = session.profile;
