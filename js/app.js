@@ -1,14 +1,14 @@
-import { auth, db, onAuthStateChanged, signOut, doc, getDoc, configMissing } from "./firebase.js?v=20261215a";
-import { APP_NAME } from "./config.js?v=20261215a";
-import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "./ui.js?v=20261215a";
-import { renderLogin } from "./views/login.js?v=20261215a";
-import { renderTeam } from "./views/team.js?v=20261215a";
-import { renderTeacher } from "./views/teacher.js?v=20261215a";
-import { renderExaminer } from "./views/examiner.js?v=20261215a";
-import { renderAdmin } from "./views/admin.js?v=20261215a";
-import { renderProjectView } from "./views/project-view.js?v=20261215a";
-import { openAccountModal } from "./views/account.js?v=20261215a";
-import { canExamine } from "./roles.js?v=20261215a";
+import { auth, db, onAuthStateChanged, signOut, doc, getDoc, configMissing } from "./firebase.js?v=20261215b";
+import { APP_NAME } from "./config.js?v=20261215b";
+import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "./ui.js?v=20261215b";
+import { renderLogin } from "./views/login.js?v=20261215b";
+import { renderTeam } from "./views/team.js?v=20261215b";
+import { renderTeacher } from "./views/teacher.js?v=20261215b";
+import { renderExaminer } from "./views/examiner.js?v=20261215b";
+import { renderAdmin } from "./views/admin.js?v=20261215b";
+import { renderProjectView } from "./views/project-view.js?v=20261215b";
+import { openAccountModal } from "./views/account.js?v=20261215b";
+import { canExamine } from "./roles.js?v=20261215b";
 
 export const session = { user: null, profile: null };
 window.__session = session;

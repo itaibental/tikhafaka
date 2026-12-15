@@ -2,11 +2,11 @@
 import {
   auth, db, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail,
   doc, collection, query, where, writeBatch, list, serverTimestamp, logAction
-} from "../../js/firebase.js?v=20261215a";
-import { TEAM_EMAIL_DOMAIN, ADMIN_EMAIL } from "../../js/config.js?v=20261215a";
-import { esc, $, toast, errMsg } from "../../js/ui.js?v=20261215a";
-import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261215a";
-import { session, refreshSession, APP_TITLE } from "../app.js?v=20261215a";
+} from "../../js/firebase.js?v=20261215b";
+import { TEAM_EMAIL_DOMAIN, ADMIN_EMAIL } from "../../js/config.js?v=20261215b";
+import { esc, $, toast, errMsg } from "../../js/ui.js?v=20261215b";
+import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261215b";
+import { session, refreshSession, APP_TITLE } from "../app.js?v=20261215b";
 
 let schoolsCache = null;
 let paneToken = 0;

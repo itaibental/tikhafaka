@@ -1,8 +1,8 @@
 // ===== צוות תלמידים: טופס ההגשה =====
-import { db, doc, setDoc, serverTimestamp, getOne, logAction } from "../../js/firebase.js?v=20261215a";
-import { esc, $, toast, errMsg, tracked, spotifyEmbed, fmtDate, confirmBox } from "../../js/ui.js?v=20261215a";
-import { isFullName, cleanName } from "../../js/teams.js?v=20261215a";
-import { FIELDS, statusBadge, missingOf, isUrl } from "../common.js?v=20261215a";
+import { db, doc, setDoc, serverTimestamp, getOne, logAction } from "../../js/firebase.js?v=20261215b";
+import { esc, $, toast, errMsg, tracked, spotifyEmbed, fmtDate, confirmBox } from "../../js/ui.js?v=20261215b";
+import { isFullName, cleanName } from "../../js/teams.js?v=20261215b";
+import { FIELDS, statusBadge, missingOf, isUrl } from "../common.js?v=20261215b";
 
 export async function renderTeam(view, session) {
   const me = session.profile;
