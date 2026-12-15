@@ -1,0 +1,69 @@
+// ===== נתונים וכלים משותפים לאפליקציית ההגשות והשיפוט =====
+import { esc } from "../js/ui.js?v=20261210g";
+
+/** השדות של טופס ההגשה. required: חובה לפני הגשה */
+export const FIELDS = [
+  { key: "projectName", label: "שם הפרויקט", required: true },
+  { key: "topic", label: "נושא הפרויקט", required: true },
+  { key: "portfolioUrl", label: "קישור לתיק ההפקה", required: true, url: true },
+  { key: "spotifyUrl", label: "קישור לספוטיפיי", required: true, url: true }
+];
+
+export const STATUS = {
+  draft: ["טיוטה", "st-progress"],
+  submitted: ["הוגש", "st-submitted"],
+  returned: ["הוחזר לתיקון", "st-returned"]
+};
+export const statusBadge = s => {
+  const [l, c] = STATUS[s?.status || "draft"] || STATUS.draft;
+  return `<span class="status ${c}">${l}</span>`;
+};
+
+export const isUrl = v => /^https?:\/\/\S+\.\S+/i.test(String(v || "").trim());
+
+/** מה חסר כדי להגיש */
+export function missingOf(s) {
+  const miss = [];
+  if (!(s.members || []).filter(Boolean).length) miss.push("שמות התלמידים");
+  if (!["3", "5"].includes(String(s.units || ""))) miss.push("מספר יח\"ל");
+  for (const f of FIELDS) {
+    const v = String(s[f.key] || "").trim();
+    if (f.required && !v) miss.push(f.label);
+    else if (v && f.url && !isUrl(v)) miss.push(f.label + " (קישור לא תקין)");
+  }
+  return miss;
+}
+
+export const unitsPill = u => `<span class="units-pill u${["3", "5"].includes(String(u)) ? u : 0}">${["3", "5"].includes(String(u)) ? u + " יח\"ל" : "יח\"ל לא נקבע"}</span>`;
+
+/** מחלק רשימה לקבוצות 5 / 3 / לא נקבע */
+export function byUnits(list) {
+  return [["5", list.filter(s => String(s.units) === "5")], ["3", list.filter(s => String(s.units) === "3")],
+    ["0", list.filter(s => !["3", "5"].includes(String(s.units)))]].filter(([, l]) => l.length);
+}
+
+export const linkCell = s => `<span class="link-list">
+  ${isUrl(s.portfolioUrl) ? `<a href="${esc(s.portfolioUrl)}" target="_blank" rel="noopener">📄 תיק הפקה</a>` : ""}
+  ${isUrl(s.spotifyUrl) ? `<a href="${esc(s.spotifyUrl)}" target="_blank" rel="noopener">🎧 ספוטיפיי</a>` : ""}</span>`;
+
+export const sortByName = (a, b) => String(a.displayName || "").localeCompare(String(b.displayName || ""), "he");
+
+/** מסנן שורות טבלה לפי טקסט, בית ספר, יח"ל ומצב (data-text / data-school / data-units / data-state) */
+export function bindFilters(root, { text, school, units, state }) {
+  const apply = () => {
+    const q = text ? text.value.trim().toLowerCase() : "";
+    root.querySelectorAll("[data-text]").forEach(el => {
+      const ok = (!q || el.dataset.text.includes(q))
+        && (!school || !school.value || el.dataset.school === school.value)
+        && (!units || !units.value || el.dataset.units === units.value)
+        && (!state || !state.value || el.dataset.state === state.value);
+      el.style.display = ok ? "" : "none";
+    });
+    // הסתרת קבוצות יח"ל ריקות
+    root.querySelectorAll("[data-group]").forEach(g => {
+      g.style.display = [...g.querySelectorAll("[data-text]")].some(el => el.style.display !== "none") ? "" : "none";
+    });
+  };
+  [text, school, units, state].forEach(el => { if (el) el[el.tagName === "INPUT" ? "oninput" : "onchange"] = apply; });
+  apply();
+}
