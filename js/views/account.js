@@ -1,9 +1,9 @@
 import {
-  auth, db, doc, updateDoc, writeBatch, updatePassword, EmailAuthProvider, reauthenticateWithCredential, logAction
-} from "../firebase.js?v=20261210g";
-import { esc, modal, toast, errMsg } from "../ui.js?v=20261210g";
-import { refreshSession } from "../app.js?v=20261210g";
-import { isFullName } from "../teams.js?v=20261210g";
+  auth, db, doc, setDoc, updateDoc, writeBatch, updatePassword, EmailAuthProvider, reauthenticateWithCredential, logAction
+} from "../firebase.js?v=20261215a";
+import { esc, modal, toast, errMsg } from "../ui.js?v=20261215a";
+import { refreshSession } from "../app.js?v=20261215a";
+import { isFullName } from "../teams.js?v=20261215a";
 
 export function openAccountModal(session) {
   const p = session.profile;
@@ -46,6 +46,7 @@ export function openAccountModal(session) {
       await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, cur));
       await updatePassword(user, np);
       if (isTeam) await updateDoc(doc(db, "secrets", user.uid), { password: np });
+      if (p.role === "teacher" || p.role === "examiner") await setDoc(doc(db, "staffSecrets", user.uid), { password: np, email: user.email }, { merge: true }).catch(e => console.warn(e));
       logAction(p, "שינוי סיסמה");
       toast("הסיסמה עודכנה");
       m.close();

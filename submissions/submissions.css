@@ -1,0 +1,20 @@
+/* ===== תוספות עיצוב לאפליקציית ההגשות והשיפוט ===== */
+.units-head { display: flex; align-items: center; gap: .6rem; margin: 1.2rem 0 .4rem; }
+.units-pill { font-weight: 800; border-radius: 99px; padding: .15rem .9rem; color: #fff; }
+.units-pill.u5 { background: #6c4fd8; }
+.units-pill.u3 { background: #1e8a5a; }
+.units-pill.u0 { background: #9a99ab; }
+.link-list a { display: inline-block; margin-inline-end: .7rem; white-space: nowrap; }
+.sub-form .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 1rem; }
+.units-choice { display: flex; gap: .6rem; margin: .3rem 0 .6rem; }
+.units-choice label { flex: 1; margin: 0; border: 2px solid var(--line); border-radius: 12px; padding: .7rem; text-align: center; cursor: pointer; }
+.units-choice input { display: none; }
+.units-choice label:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
+.review-box { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .6rem; }
+.review-box .score-in { max-width: 140px; font-size: 1.3rem; font-weight: 800; text-align: center; }
+.review-item { background: #fbfaff; border: 1px solid var(--line); border-radius: 10px; padding: .6rem .9rem; margin: .5rem 0; }
+.sub-card { border-inline-start: 4px solid var(--line); }
+.sub-card.st-sub { border-color: var(--warn); }
+.sub-card.st-rev { border-color: var(--ok); }
+.pw { font-family: monospace; }
+.app-switch { font-size: .85rem; }
