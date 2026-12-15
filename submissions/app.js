@@ -1,16 +1,16 @@
 // ===== אפליקציית הגשת פרויקטים ושיפוט – ניתוב והתחברות =====
 // משתמשת באותו פרויקט Firebase, באותם משתמשים ובאותם בתי ספר של תיק ההפקה (התיקייה הראשית).
-import { auth, db, onAuthStateChanged, signOut, doc, getDoc, getOne, configMissing } from "../js/firebase.js?v=20261215a";
-import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "../js/ui.js?v=20261215a";
-import { canExamine } from "../js/roles.js?v=20261215a";
-import { renderLogin } from "./views/login.js?v=20261215a";
-import { renderTeam } from "./views/team.js?v=20261215a";
-import { renderTeacher } from "./views/teacher.js?v=20261215a";
-import { renderExaminer } from "./views/examiner.js?v=20261215a";
-import { renderAdmin } from "./views/admin.js?v=20261215a";
-import { openAccountModal } from "./views/account.js?v=20261215a";
+import { auth, db, onAuthStateChanged, signOut, doc, getDoc, getOne, configMissing } from "../js/firebase.js?v=20261215b";
+import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "../js/ui.js?v=20261215b";
+import { canExamine } from "../js/roles.js?v=20261215b";
+import { renderLogin } from "./views/login.js?v=20261215b";
+import { renderTeam } from "./views/team.js?v=20261215b";
+import { renderTeacher } from "./views/teacher.js?v=20261215b";
+import { renderExaminer } from "./views/examiner.js?v=20261215b";
+import { renderAdmin } from "./views/admin.js?v=20261215b";
+import { openAccountModal } from "./views/account.js?v=20261215b";
 
-export const APP_TITLE = "הגשת פרויקטים ושיפוט";
+export const APP_TITLE = 'הגשת פרוייקטים לשנת תשפ"ז – הפקות פודקסטים';
 export const session = { user: null, profile: null };
 window.__session = session;
 

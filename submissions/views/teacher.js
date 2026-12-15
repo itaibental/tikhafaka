@@ -1,10 +1,10 @@
 // ===== דשבורד מורה: ההגשות של הצוותים בבתי הספר שלו, לפי 5 / 3 יח"ל =====
-import { db, collection, query, where, list, doc, setDoc, updateDoc, serverTimestamp, logAction, createTeamAccount } from "../../js/firebase.js?v=20261215a";
-import { TEAM_EMAIL_DOMAIN } from "../../js/config.js?v=20261215a";
-import { esc, $, toast, errMsg, modal, fmtDate, tracked, randomPassword } from "../../js/ui.js?v=20261215a";
-import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261215a";
-import { canExamine } from "../../js/roles.js?v=20261215a";
-import { FIELDS, STATUS, statusBadge, missingOf, isUrl, unitsPill, byUnits, linkCell, sortByName, bindFilters, submissionDetails } from "../common.js?v=20261215a";
+import { db, collection, query, where, list, doc, setDoc, updateDoc, serverTimestamp, logAction, createTeamAccount } from "../../js/firebase.js?v=20261215b";
+import { TEAM_EMAIL_DOMAIN } from "../../js/config.js?v=20261215b";
+import { esc, $, toast, errMsg, modal, fmtDate, tracked, randomPassword } from "../../js/ui.js?v=20261215b";
+import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261215b";
+import { canExamine } from "../../js/roles.js?v=20261215b";
+import { FIELDS, STATUS, statusBadge, missingOf, isUrl, unitsPill, byUnits, linkCell, sortByName, bindFilters, submissionDetails } from "../common.js?v=20261215b";
 
 /** לשוניות מורה / בוחן – רק למורה שקיבל הרשאת בוחן */
 export function staffTabs(profile, active) {
