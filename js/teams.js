@@ -1,25 +1,29 @@
 // ===== יצירת צוות תלמידים – משותף להרשמה עצמית ולהוספה על ידי המורה =====
-import { doc, serverTimestamp, createTeamAccount } from "./firebase.js?v=20261215d";
+import { doc, serverTimestamp, createTeamAccount } from "./firebase.js?v=20261220a";
 
 export const isFullName = s => String(s || "").trim().split(/\s+/).filter(w => w.length > 1).length >= 2;
 export const cleanName = s => String(s || "").trim().replace(/\s+/g, " ");
 
 /**
  * מוסיף ל-batch את כל המסמכים של צוות חדש.
- * info: { members, password, authEmail, schoolId, schoolName, teacherUid, teacherName, topic?, projectName?, createdBy }
+ * info: { members, password, authEmail, username?, provider?, schoolId, schoolName, teacherUid, teacherName, topic?, projectName?, createdBy }
  */
 export function addTeamDocs(batch, db, uid, info) {
   const displayName = info.members.join(", ");
   const base = { schoolId: info.schoolId, teacherUid: info.teacherUid };
+  // שם משתמש שהצוות בחר / כניסה עם Google
+  const login = {};
+  if (info.username) login.username = info.username;
+  if (info.provider) login.provider = info.provider;
   const main = {};
   if (info.topic) main.projectDescription = info.topic;
   if (info.projectName) main.projectName = info.projectName;
   batch.set(doc(db, "users", uid), {
-    role: "team", status: "approved", displayName, members: info.members, authEmail: info.authEmail, ...base,
+    role: "team", status: "approved", displayName, members: info.members, authEmail: info.authEmail, ...login, ...base,
     schoolName: info.schoolName || "", teacherName: info.teacherName || "", createdBy: info.createdBy || "self", createdAt: serverTimestamp()
   });
-  batch.set(doc(db, "teamDirectory", uid), { displayName, members: info.members, authEmail: info.authEmail, ...base });
-  batch.set(doc(db, "secrets", uid), { password: info.password, ...base });
+  batch.set(doc(db, "teamDirectory", uid), { displayName, members: info.members, authEmail: info.authEmail, ...login, ...base });
+  batch.set(doc(db, "secrets", uid), { password: info.password, ...login, ...base });
   batch.set(doc(db, "projects", uid), {
     teamUid: uid, displayName, members: info.members, ...base,
     schoolName: info.schoolName || "", teacherName: info.teacherName || "",

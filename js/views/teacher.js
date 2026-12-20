@@ -1,11 +1,11 @@
 import {
   db, collection, query, where, list, updateDoc, setDoc, doc, serverTimestamp, logAction, createTeamAccount
-} from "../firebase.js?v=20261215d";
-import { TEAM_EMAIL_DOMAIN } from "../config.js?v=20261215d";
-import { esc, $, $$, toast, errMsg, fmtDate, randomPassword } from "../ui.js?v=20261215d";
-import { progressOf, pendingApprovals, dataOf } from "../portfolio.js?v=20261215d";
-import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261215d";
-import { canExamine } from "../roles.js?v=20261215d";
+} from "../firebase.js?v=20261220a";
+import { TEAM_EMAIL_DOMAIN } from "../config.js?v=20261220a";
+import { esc, $, $$, toast, errMsg, fmtDate, randomPassword } from "../ui.js?v=20261220a";
+import { progressOf, pendingApprovals, dataOf } from "../portfolio.js?v=20261220a";
+import { addTeamDocs, isFullName, cleanName, coTeacherFields, readCoTeacher, registerCoTeacher } from "../teams.js?v=20261220a";
+import { canExamine } from "../roles.js?v=20261220a";
 
 /** לשוניות מורה / בוחן – מוצגות רק למורה שקיבל הרשאת בוחן */
 export function staffTabs(profile, active) {
@@ -30,6 +30,9 @@ export async function renderTeacher(view, session) {
   ]);
   const projects = perSchool.flat(), secrets = secretsPer.flat();
   const pw = Object.fromEntries(secrets.map(s => [s.id, s.password]));
+  const sec = Object.fromEntries(secrets.map(s => [s.id, s]));
+  const loginInfo = id => sec[id]?.provider === "google" ? `<div class="small muted">נכנסים עם Google</div>`
+    : sec[id]?.username ? `<div class="small muted">שם משתמש: <span dir="ltr">${esc(sec[id].username)}</span></div>` : "";
   const mySchools = schools.filter(s => (me.schoolIds || []).includes(s.id));
   projects.sort((a, b) => (a.displayName || "").localeCompare(b.displayName || "", "he"));
   const allPending = projects.flatMap(p => pendingApprovals(p).map(s => ({ p, s })));
@@ -58,13 +61,13 @@ export async function renderTeacher(view, session) {
         <tr><th>צוות</th>${mySchools.length > 1 ? "<th>בית ספר</th>" : ""}<th>נושא / שם הפרויקט</th><th>יח"ל</th><th>סיסמה</th><th>התקדמות</th><th>ממתין</th><th>עדכון</th><th></th></tr>
         ${projects.map(p => {
           const prog = progressOf(p), pend = pendingApprovals(p).length, m = dataOf(p, "main");
-          return `<tr><td><b>${esc(p.displayName)}</b>${p.teacherName ? `<div class="small muted">נוסף ע״י ${esc(p.teacherName)}</div>` : ""}</td>${mySchools.length > 1 ? `<td class="small">${esc(p.schoolName || "")}</td>` : ""}
+          return `<tr><td><b>${esc(p.displayName)}</b>${loginInfo(p.teamUid)}${p.teacherName ? `<div class="small muted">נוסף ע״י ${esc(p.teacherName)}</div>` : ""}</td>${mySchools.length > 1 ? `<td class="small">${esc(p.schoolName || "")}</td>` : ""}
             <td>${m.projectName ? `<b>${esc(m.projectName)}</b><br>` : ""}<span class="small muted">${esc((m.projectDescription || "").slice(0, 90))}</span></td>
             <td><select class="inline-select" data-units="${esc(p.teamUid)}">
               <option value="" ${!p.units ? "selected" : ""}>לא נקבע</option>
               <option value="3" ${Number(p.units) === 3 ? "selected" : ""}>3</option>
               <option value="5" ${Number(p.units) === 5 ? "selected" : ""}>5</option></select></td>
-            <td><code class="pw" title="לחצו להצגה" data-pw="${esc(pw[p.teamUid] || "")}">••••••</code></td>
+            <td>${sec[p.teamUid]?.provider === "google" ? `<span class="muted small">Google</span>` : `<code class="pw" title="לחצו להצגה" data-pw="${esc(pw[p.teamUid] || "")}">••••••</code>`}</td>
             <td><div class="bar"><div style="width:${prog.pct}%"></div></div><span class="small">${prog.pct}%</span></td>
             <td>${pend ? `<span class="status st-submitted">${pend}</span>` : "—"}</td>
             <td class="small">${fmtDate(p.updatedAt)}</td>

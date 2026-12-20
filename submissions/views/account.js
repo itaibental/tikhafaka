@@ -1,8 +1,8 @@
 // ===== החשבון שלי: שינוי סיסמה (בוחן – מתעדכן גם העותק שהמנהל רואה) =====
 import {
   auth, db, doc, setDoc, serverTimestamp, updatePassword, EmailAuthProvider, reauthenticateWithCredential, logAction
-} from "../../js/firebase.js?v=20261215d";
-import { modal, toast, errMsg } from "../../js/ui.js?v=20261215d";
+} from "../../js/firebase.js?v=20261220a";
+import { modal, toast, errMsg } from "../../js/ui.js?v=20261220a";
 
 export function openAccountModal(session) {
   const p = session.profile;

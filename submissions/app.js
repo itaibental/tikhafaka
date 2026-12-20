@@ -1,14 +1,15 @@
 // ===== אפליקציית הגשת פרויקטים ושיפוט – ניתוב והתחברות =====
 // משתמשת באותו פרויקט Firebase, באותם משתמשים ובאותם בתי ספר של תיק ההפקה (התיקייה הראשית).
-import { auth, db, onAuthStateChanged, signOut, doc, getDoc, getOne, configMissing } from "../js/firebase.js?v=20261215d";
-import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "../js/ui.js?v=20261215d";
-import { canExamine } from "../js/roles.js?v=20261215d";
-import { renderLogin } from "./views/login.js?v=20261215d";
-import { renderTeam } from "./views/team.js?v=20261215d";
-import { renderTeacher } from "./views/teacher.js?v=20261215d";
-import { renderExaminer } from "./views/examiner.js?v=20261215d";
-import { renderAdmin } from "./views/admin.js?v=20261215d";
-import { openAccountModal } from "./views/account.js?v=20261215d";
+import { auth, db, onAuthStateChanged, signOut, doc, getDoc, getOne, configMissing } from "../js/firebase.js?v=20261220a";
+import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "../js/ui.js?v=20261220a";
+import { canExamine } from "../js/roles.js?v=20261220a";
+import { isGoogleUser, renderGoogleOnboarding } from "../js/student-auth.js?v=20261220a";
+import { renderLogin } from "./views/login.js?v=20261220a";
+import { renderTeam } from "./views/team.js?v=20261220a";
+import { renderTeacher } from "./views/teacher.js?v=20261220a";
+import { renderExaminer } from "./views/examiner.js?v=20261220a";
+import { renderAdmin } from "./views/admin.js?v=20261220a";
+import { openAccountModal } from "./views/account.js?v=20261220a";
 
 export const APP_TITLE = 'הגשת פרוייקטים לשנת תשפ"ז – הפקות פודקסטים';
 export const session = { user: null, profile: null };
@@ -46,6 +47,8 @@ export async function route() {
   window.scrollTo(0, 0);
   document.querySelectorAll(".modal-backdrop").forEach(m => m.remove());
 
+  // נכנסו עם Google ועדיין אין צוות – השלמת הרשמה
+  if (session.user && !p && isGoogleUser(session.user)) return renderGoogleOnboarding(view, session, refreshSession);
   if (!session.user || !p) return renderLogin(view);
 
   if ((p.role === "teacher" || p.role === "examiner") && p.status !== "approved") {

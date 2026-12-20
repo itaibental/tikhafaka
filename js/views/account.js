@@ -1,9 +1,9 @@
 import {
   auth, db, doc, setDoc, updateDoc, writeBatch, updatePassword, EmailAuthProvider, reauthenticateWithCredential, logAction
-} from "../firebase.js?v=20261215d";
-import { esc, modal, toast, errMsg } from "../ui.js?v=20261215d";
-import { refreshSession } from "../app.js?v=20261215d";
-import { isFullName } from "../teams.js?v=20261215d";
+} from "../firebase.js?v=20261220a";
+import { esc, modal, toast, errMsg } from "../ui.js?v=20261220a";
+import { refreshSession } from "../app.js?v=20261220a";
+import { isFullName } from "../teams.js?v=20261220a";
 
 export function openAccountModal(session) {
   const p = session.profile;
