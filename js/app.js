@@ -1,14 +1,15 @@
-import { auth, db, onAuthStateChanged, signOut, doc, getDoc, configMissing } from "./firebase.js?v=20261215d";
-import { APP_NAME } from "./config.js?v=20261215d";
-import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "./ui.js?v=20261215d";
-import { renderLogin } from "./views/login.js?v=20261215d";
-import { renderTeam } from "./views/team.js?v=20261215d";
-import { renderTeacher } from "./views/teacher.js?v=20261215d";
-import { renderExaminer } from "./views/examiner.js?v=20261215d";
-import { renderAdmin } from "./views/admin.js?v=20261215d";
-import { renderProjectView } from "./views/project-view.js?v=20261215d";
-import { openAccountModal } from "./views/account.js?v=20261215d";
-import { canExamine } from "./roles.js?v=20261215d";
+import { auth, db, onAuthStateChanged, signOut, doc, getDoc, configMissing } from "./firebase.js?v=20261220a";
+import { APP_NAME } from "./config.js?v=20261220a";
+import { esc, $, initAutoGrow, initSaveIndicator, paintSave } from "./ui.js?v=20261220a";
+import { renderLogin } from "./views/login.js?v=20261220a";
+import { renderTeam } from "./views/team.js?v=20261220a";
+import { renderTeacher } from "./views/teacher.js?v=20261220a";
+import { renderExaminer } from "./views/examiner.js?v=20261220a";
+import { renderAdmin } from "./views/admin.js?v=20261220a";
+import { renderProjectView } from "./views/project-view.js?v=20261220a";
+import { openAccountModal } from "./views/account.js?v=20261220a";
+import { canExamine } from "./roles.js?v=20261220a";
+import { isGoogleUser, renderGoogleOnboarding } from "./student-auth.js?v=20261220a";
 
 export const session = { user: null, profile: null };
 window.__session = session;
@@ -43,6 +44,8 @@ export async function route() {
   const p = session.profile;
   window.scrollTo(0, 0);
 
+  // נכנסו עם Google ועדיין אין צוות – השלמת הרשמה
+  if (session.user && !p && isGoogleUser(session.user)) return renderGoogleOnboarding(view, session, refreshSession);
   if (!session.user || !p) return renderLogin(view);
 
   if ((p.role === "teacher" || p.role === "examiner") && p.status !== "approved") {

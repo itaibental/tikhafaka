@@ -1,5 +1,5 @@
 // ===== נתונים וכלים משותפים לאפליקציית ההגשות והשיפוט =====
-import { esc, nl2br, spotifyEmbed } from "../js/ui.js?v=20261215d";
+import { esc, nl2br, spotifyEmbed } from "../js/ui.js?v=20261220a";
 
 /** השדות של טופס ההגשה. required: חובה לפני הגשה */
 export const FIELDS = [

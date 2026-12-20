@@ -1,13 +1,14 @@
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  signOut, updatePassword, sendPasswordResetEmail, EmailAuthProvider, reauthenticateWithCredential
+  signOut, updatePassword, sendPasswordResetEmail, EmailAuthProvider, reauthenticateWithCredential,
+  GoogleAuthProvider, signInWithPopup
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs,
   query, where, orderBy, limit, serverTimestamp, writeBatch, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { firebaseConfig } from "./config.js?v=20261215d";
+import { firebaseConfig } from "./config.js?v=20261220a";
 
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
@@ -16,6 +17,7 @@ export const db = getFirestore(app);
 export {
   onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut,
   updatePassword, sendPasswordResetEmail, EmailAuthProvider, reauthenticateWithCredential,
+  GoogleAuthProvider, signInWithPopup,
   doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, getDocs, query, where,
   orderBy, limit, serverTimestamp, writeBatch, onSnapshot
 };

@@ -1,10 +1,10 @@
 // ===== דשבורד מורה: ההגשות של הצוותים בבתי הספר שלו, לפי 5 / 3 יח"ל =====
-import { db, collection, query, where, list, doc, setDoc, updateDoc, serverTimestamp, logAction, createTeamAccount } from "../../js/firebase.js?v=20261215d";
-import { TEAM_EMAIL_DOMAIN } from "../../js/config.js?v=20261215d";
-import { esc, $, toast, errMsg, modal, fmtDate, tracked, randomPassword } from "../../js/ui.js?v=20261215d";
-import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261215d";
-import { canExamine } from "../../js/roles.js?v=20261215d";
-import { FIELDS, STATUS, statusBadge, missingOf, isUrl, unitsPill, byUnits, linkCell, sortByName, bindFilters, submissionDetails } from "../common.js?v=20261215d";
+import { db, collection, query, where, list, doc, setDoc, updateDoc, serverTimestamp, logAction, createTeamAccount } from "../../js/firebase.js?v=20261220a";
+import { TEAM_EMAIL_DOMAIN } from "../../js/config.js?v=20261220a";
+import { esc, $, toast, errMsg, modal, fmtDate, tracked, randomPassword } from "../../js/ui.js?v=20261220a";
+import { addTeamDocs, isFullName, cleanName } from "../../js/teams.js?v=20261220a";
+import { canExamine } from "../../js/roles.js?v=20261220a";
+import { FIELDS, STATUS, statusBadge, missingOf, isUrl, unitsPill, byUnits, linkCell, sortByName, bindFilters, submissionDetails } from "../common.js?v=20261220a";
 
 /** לשוניות מורה / בוחן – רק למורה שקיבל הרשאת בוחן */
 export function staffTabs(profile, active) {
@@ -45,6 +45,7 @@ export async function renderTeacher(view, session) {
     Promise.all(schoolIds.map(sid => list(query(collection(db, "secrets"), where("schoolId", "==", sid))).catch(() => [])))
   ]);
   const pw = Object.fromEntries(secretsPer.flat().map(x => [x.id, x.password]));
+  const sec = Object.fromEntries(secretsPer.flat().map(x => [x.id, x]));
   const all = Object.values(subs).sort(sortByName);
   const submitted = all.filter(s => s.status === "submitted").length;
   const sName = id => schools.find(s => s.id === id)?.name || "";
@@ -73,11 +74,11 @@ export async function renderTeacher(view, session) {
         ${l.map(s => {
           const miss = missingOf(s);
           return `<tr data-text="${esc([s.displayName, s.projectName, s.topic].join(" ").toLowerCase())}" data-units="${["3", "5"].includes(String(s.units)) ? s.units : "0"}" data-state="${stateOf(s)}">
-            <td><b>${esc(s.displayName)}</b></td>${schoolIds.length > 1 ? `<td>${esc(s.schoolName || sName(s.schoolId))}</td>` : ""}
+            <td><b>${esc(s.displayName)}</b>${sec[s.id]?.provider === "google" ? `<div class="small muted">נכנסים עם Google</div>` : sec[s.id]?.username ? `<div class="small muted">שם משתמש: <span dir="ltr">${esc(sec[s.id].username)}</span></div>` : ""}</td>${schoolIds.length > 1 ? `<td>${esc(s.schoolName || sName(s.schoolId))}</td>` : ""}
             <td>${esc(s.projectName || "")}</td><td class="small">${esc(s.topic || "")}</td><td>${linkCell(s)}</td>
             <td>${s._noSub ? `<span class="status st-todo">טרם התחילו</span>` : statusBadge(s)}</td>
             <td class="small">${miss.length ? esc(miss.join(", ")) : "✓"}</td>
-            <td>${pw[s.id] ? `<button class="btn ghost sm pw" data-pw="${esc(pw[s.id])}">●●●●●●</button>` : "—"}</td>
+            <td>${sec[s.id]?.provider === "google" ? `<span class="muted small">Google</span>` : pw[s.id] ? `<button class="btn ghost sm pw" data-pw="${esc(pw[s.id])}">●●●●●●</button>` : "—"}</td>
             <td class="actions"><button class="btn sm" data-view="${esc(s.id)}">צפייה</button>
               <button class="btn ghost sm" data-edit="${esc(s.id)}">עריכה</button>
               ${s.status === "submitted" ? `<button class="btn ghost sm" data-ret="${esc(s.id)}">החזרה לתיקון</button>` : ""}</td></tr>`;
